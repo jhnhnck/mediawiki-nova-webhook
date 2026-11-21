@@ -43,3 +43,9 @@ Verification: 25 package/registry tests pass on both host Python and the built A
 Automatic approval review rejected a proposed full local CI rehearsal that mounted /var/run/docker.sock into the tools container, citing broad control over local Docker resources beyond the current authorization. That command did not execute. It was not retried or bypassed. Component checks continued without exposing that socket to a new container. The full CI script and actual DinD runner remain unverified; the preferred next proof is an explicitly authorized check-only pipeline on the configured GitLab runner.
 
 Review covered retry/collision behavior, transport errors, redirect refusal, signature/pin boundaries, secret scope, CI rules/artifact flow, tests, and docs. No known unresolved important code defect remains in the locally implemented portion. Live instance lint, runner connectivity, production tools-image digest/signing setup, actual registry duplicate rejection/authenticated or anonymous reads, and the authorized registry round trip still block phase 1 closure. Phase 2 remains not started; no consumer repo was edited and the old publisher remains in place.
+
+## 2026-11-21 - implementation commits and handoff
+
+Phase 1's locally verified implementation is committed in b82f50f; phase 0 is closed in 5a8dd61. Task-owned Compose containers/networks were removed. The working branch is REL1_46; no push, package upload, release, or deployment was performed.
+
+A read-only git ls-remote origin refs/heads/REL1_46 check failed with Permission denied (publickey) against the preserved canonical SSH origin. No glab client is available, and the current environment cannot access an SSH agent. Do not claim remote branch state or attempt a force push. The next handoff is restored GitLab access plus explicit authorization for a check-only branch push/pipeline; production key setup and registry publication remain separate follow-up gates.
