@@ -70,11 +70,17 @@ FROM mediawiki-base AS mediawiki
 
 # https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook
 COPY --chown=www-data:www-data \
-    --exclude=.dev --exclude=vendor \
+    --exclude=.dev --exclude=vendor --exclude=.build \
     . ./extensions/NovaWebhook/
 
 WORKDIR $APP_HOME
 CMD ["zsh", "./entry.zsh"]
+
+FROM mediawiki AS checks
+WORKDIR $APP_HOME/mediawiki/extensions/NovaWebhook
+RUN composer install --no-interaction --prefer-dist
+ENV MW_INSTALL_PATH='/app/mediawiki'
+CMD ["sh", "-ec", "composer check && composer phan"]
 
 FROM mediawiki-base AS package-tests
 COPY --chown=www-data:www-data .build/package-install/NovaWebhook/ ./extensions/NovaWebhook/

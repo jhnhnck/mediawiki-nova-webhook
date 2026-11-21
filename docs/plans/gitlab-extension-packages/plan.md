@@ -64,6 +64,6 @@ The public project and empty package listing have been observed, but actual regi
 
 | phase | status |
 | --- | --- |
-| 0 - local package and consumer proof | in progress |
-| 1 - CI checks and immutable registry publication | not started |
+| 0 - local package and consumer proof | closed in 5a8dd61 |
+| 1 - CI checks and immutable registry publication | in progress |
 | 2 - wiki adoption and publisher retirement | not started |

@@ -66,4 +66,6 @@ Record Python, zstd, minisign versions, source commit, digest, size, and build/i
 
 ## adoption status
 
+See [GitLab package CI](gitlab-package-ci.md) for runner connection, signing variables, publication recovery, and pinned registry consumption.
+
 The [plan](plans/gitlab-extension-packages/plan.md) tracks verified progress. The old publisher remains available until the consuming wiki adopts a registry package and demonstrates rollback. These commands exercise local packaging; they do not publish or edit another repository.

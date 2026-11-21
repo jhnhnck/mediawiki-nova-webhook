@@ -21,7 +21,7 @@
             "docker compose --file .dev/docker-compose.yml run --build --quiet-build --rm --remove-orphans job-tests zsh ./entry.zsh --stop"
         ],
 		"check": [
-			"parallel-lint . --exclude vendor --exclude node_modules",
+			"parallel-lint . --exclude vendor --exclude node_modules --exclude .build",
 			"@phpcs",
 			"minus-x check ."
 		],

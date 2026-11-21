@@ -186,6 +186,10 @@ class PackageTest(unittest.TestCase):
         output = Path(self.temporary.name) / "release"
         self.build(output, kind="release", ref="v4.0.0")
         self.assertEqual("4.0.0", package.read_json(output / "package.json")["package_version"])
+        self.git("-c", "user.name=Package Test", "-c", "user.email=package@example.test", "commit", "--allow-empty", "-qm", "other commit")
+        self.git("tag", "-f", "v4.0.0", "HEAD")
+        with self.assertRaises(ValueError):
+            self.build(Path(self.temporary.name) / "wrong-tag-commit", kind="release", ref="v4.0.0")
         self.git("-c", "user.name=Package Test", "-c", "user.email=package@example.test", "commit", "--allow-empty", "-qm", "later")
         self.git("tag", "-f", "v4.0.0", "HEAD")
         with self.assertRaisesRegex(ValueError, "does not point"):

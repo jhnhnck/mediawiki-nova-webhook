@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: MIT
+"""test_registry | immutable publication, recovery, and consumer boundaries."""
+
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+from urllib.error import HTTPError
+
+import test_package
+
+package = test_package.package
+sys.modules["package"] = package
+SPEC = importlib.util.spec_from_file_location("extension_registry", test_package.ROOT / "scripts/packaging/registry.py")
+registry = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(registry)
+
+
+class MemoryRegistry:
+    def __init__(self) -> None:
+        self.files = {}
+        self.uploads = []
+        self.fail_after = None
+
+    def get(self, pin: dict, filename: str) -> bytes | None:
+        return self.files.get(filename)
+
+    def put(self, pin: dict, filename: str, data: bytes) -> None:
+        if filename in self.files:
+            raise ValueError("Duplicate immutable file")
+        self.files[filename] = data
+        self.uploads.append(filename)
+        if len(self.uploads) == self.fail_after:
+            raise ValueError("Simulated interrupted upload")
+
+
+class RegistryTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        test_package.PackageTest.setUpClass()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        test_package.PackageTest.tearDownClass()
+
+    def setUp(self) -> None:
+        self.fixture = test_package.PackageTest()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.remote = MemoryRegistry()
+
+    def publish(self) -> dict:
+        return registry.publish(self.remote, self.fixture.directory, self.fixture.public, "1.46.3", "8.4.28")
+
+    def test_round_trip_upload_order_and_pinned_install(self) -> None:
+        metadata = self.publish()
+        self.assertEqual(["NovaWebhook.tar.zst", "NovaWebhook.tar.zst.minisig", "package.json.minisig", "package.json"],
+                         self.remote.uploads)
+        destination = Path(self.fixture.temporary.name) / "installed"
+        result = registry.download(self.remote, self.fixture.pin,
+                                   Path(self.fixture.temporary.name) / "download", self.fixture.public,
+                                   "1.46.3", "8.4.28", destination)
+        self.assertEqual(metadata, result)
+        self.assertTrue((destination / "extension.json").exists())
+
+    def test_retry_at_every_upload_boundary(self) -> None:
+        for boundary in range(1, 5):
+            with self.subTest(boundary=boundary):
+                self.remote = MemoryRegistry()
+                self.remote.fail_after = boundary
+                with self.assertRaises(ValueError):
+                    self.publish()
+                self.remote.fail_after = None
+                self.publish()
+                self.assertEqual(4, len(self.remote.uploads))
+
+    def test_complete_release_keeps_original_provenance(self) -> None:
+        metadata = self.fixture.metadata
+        metadata.update(kind="release", package_version="4.0.0")
+        metadata["source"]["ref"] = "v4.0.0"
+        metadata["source"].pop("branch")
+        self.fixture.resign()
+        original = self.publish()
+        metadata["pipeline"] = {"id": 999, "url": "https://example.test/pipelines/999"}
+        self.fixture.resign()
+        result = self.publish()
+        self.assertEqual(original, result)
+        self.assertEqual(4, len(self.remote.uploads))
+
+    def test_conflicting_partial_archive_is_preserved(self) -> None:
+        self.remote.files["NovaWebhook.tar.zst"] = b"different bytes"
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.assertEqual(b"different bytes", self.remote.files["NovaWebhook.tar.zst"])
+        self.assertEqual([], self.remote.uploads)
+
+    def test_partial_metadata_signature_cannot_be_replaced_with_new_provenance(self) -> None:
+        self.remote.files["package.json.minisig"] = (self.fixture.directory / "package.json.minisig").read_bytes()
+        self.fixture.metadata["pipeline"]["url"] = "https://example.test/different-pipeline"
+        self.fixture.resign()
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.publish()
+        self.assertEqual([], self.remote.uploads)
+
+    def test_complete_but_invalid_package_is_never_overwritten(self) -> None:
+        self.publish()
+        original = dict(self.remote.files)
+        self.remote.files["package.json"] += b"tamper"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.publish()
+        self.assertEqual(4, len(self.remote.uploads))
+        self.assertEqual(original["NovaWebhook.tar.zst"], self.remote.files["NovaWebhook.tar.zst"])
+
+    def test_missing_download_never_installs(self) -> None:
+        self.publish()
+        del self.remote.files["NovaWebhook.tar.zst.minisig"]
+        destination = Path(self.fixture.temporary.name) / "missing"
+        with self.assertRaises(ValueError):
+            registry.download(self.remote, self.fixture.pin, Path(self.fixture.temporary.name) / "download",
+                              self.fixture.public, "1.46.3", "8.4.28", destination)
+        self.assertFalse(destination.exists())
+
+    def test_authentication_failure_is_not_a_missing_package(self) -> None:
+        class Unauthorized:
+            def open(self, request, timeout):
+                raise HTTPError(request.full_url, 403, "Forbidden secret-token", {}, None)
+
+        client = registry.Registry("https://gitlab.example.test/api/v4", "12", "secret-token")
+        client.opener = Unauthorized()
+        with self.assertRaisesRegex(ValueError, "HTTP 403") as caught:
+            client.get(self.fixture.pin, "package.json")
+        self.assertNotIn("secret-token", str(caught.exception))
+
+    def test_redirects_are_refused(self) -> None:
+        self.assertIsNone(registry.NoRedirect().redirect_request(None, None, 302, "redirect", {}, "https://other.test"))
+
+    def test_unsafe_endpoints_and_names(self) -> None:
+        for url in ("http://gitlab.test/api/v4", "https://user:secret@gitlab.test/api/v4", "https://gitlab.test/api/v4?token=secret"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                registry.Registry(url, "12")
+        with self.assertRaises(ValueError):
+            registry.Registry.path(self.fixture.pin, "../other")
+
+    def test_release_announcement_is_idempotent_and_preserves_conflicting_links(self) -> None:
+        client = registry.Registry("https://gitlab.example.test/api/v4", "12", "test-token")
+        current = None
+        writes = []
+
+        def request(method, path, data=None, content_type=None):
+            nonlocal current
+            if method == "GET":
+                return json.dumps(current).encode() if current else None
+            writes.append((path, json.loads(data)))
+            current = json.loads(data)
+            return b"{}"
+
+        client.request = request
+        metadata = self.fixture.metadata
+        metadata.update(kind="release", package_version="4.0.0")
+        metadata["source"]["ref"] = "v4.0.0"
+        registry.announce_release(client, metadata)
+        registry.announce_release(client, metadata)
+        self.assertEqual(1, len(writes))
+        self.assertEqual(4, len(current["assets"]["links"]))
+        self.assertIn("/packages/generic/novawebhook/4.0.0/", current["assets"]["links"][0]["url"])
+        current["assets"]["links"][0]["url"] = "https://other.example.test/archive"
+        with self.assertRaises(ValueError):
+            registry.announce_release(client, metadata)
+        self.assertEqual(1, len(writes))
+
+    def test_snapshots_cannot_create_release_announcements(self) -> None:
+        with self.assertRaises(ValueError):
+            registry.announce_release(None, self.fixture.metadata)
+
+
+if __name__ == "__main__":
+    unittest.main()

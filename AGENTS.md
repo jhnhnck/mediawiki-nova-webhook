@@ -91,6 +91,7 @@ skills when relevant. Project commands come from [composer.json](composer.json),
 | `composer test-stop` | Same suite stopping on the first failure |
 | `composer check` | PHP parallel lint, PHP_CodeSniffer, and minus-x checks |
 | `composer phan` | Static analysis using the MediaWiki Phan configuration |
+| `python3 -m unittest discover -s tests/packaging -p 'test_*.py' -v` | Package contract and in-memory registry tests |
 
 `composer test` requires Docker Compose; it does not run a standalone host PHPUnit
 suite. Without host Composer, its equivalent is:
@@ -140,3 +141,8 @@ message conventions and existing Git history.
   defines the intended publisher/consumer interface. The GitLab CI migration is
   tracked in [docs/plans/gitlab-extension-packages/plan.md](docs/plans/gitlab-extension-packages/plan.md);
   the contract alone does not establish that registry publication is operational.
+- [docs/gitlab-package-ci.md](docs/gitlab-package-ci.md) documents the CI tools
+  image, scoped signing variables, manual publishing jobs, and consumer commands.
+  Keep NOVA_PUBLISH_ENABLED false until live registry/signing checks pass. The
+  package test target uses .dev/package-compose.yml; the checks target uses
+  .dev/check-compose.yml. Pass a unique Compose project name for isolated runs.

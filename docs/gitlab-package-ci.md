@@ -1,0 +1,70 @@
+# GitLab package CI
+
+The pipeline in .gitlab-ci.yml implements the [package contract](mediawiki-extension-package-contract.md). Verification is enabled; publishing defaults to disabled. The [plan](plans/gitlab-extension-packages/plan.md) distinguishes local test results from live runner/registry verification.
+
+## runner and checks
+
+The Docker runner is assumed ready. The checked-in connection uses a job-local Docker-in-Docker service on port 2375, with no host port publication. It needs the runner's existing support for privileged DinD. The first job runs docker info and docker compose version. If the configured runner instead supplies a host socket, remove the DinD service and set DOCKER_HOST to that socket; use the same Compose isolation rules. These are connection choices, not runner installation instructions. GitLab documents the [Docker connection options](https://docs.gitlab.com/ci/docker/using_docker_build/).
+
+The verify job runs package tests, source integration tests, Composer checks/Phan, reproducibility/signature checks with a disposable key, and archive-only MediaWiki tests. No production signing key is required. Eligible release tags and REL1_46 snapshots then produce the checked archive and metadata as seven-day job artifacts. Publishing uses those exact archive bytes rather than rebuilding. Wiki build mode never selects the extension version.
+
+Compose names include project, pipeline, and job IDs. Tests copy their input through Docker build contexts, so the daemon does not need host bind access to the runner's checkout. after_script removes only those named projects. Core and Composer installation still follow the existing development fixture; the logs record the actual core/PHP versions, and the verifier uses them rather than assuming a moving branch version.
+
+## tools and signing setup
+
+Build .dev/package-tools.Dockerfile, store the resulting image in your chosen image registry, and set NOVA_PACKAGE_TOOLS_IMAGE to its immutable image digest. Use that same digest for verification and publication. This image contains Python, Git, zstd, minisign, Docker CLI, and Compose. Archive construction has no third-party Python dependencies. The default Docker CLI image can bootstrap tools for check-only pipelines, but the publisher refuses that bootstrap image. Record tool versions with each build; retain the tool image for reproducibility. Building or pushing the tools image is a separate operator action from this local implementation.
+
+Configure these GitLab variables and protections before enabling publication:
+
+| setting | required value |
+| --- | --- |
+| NOVA_PACKAGE_TOOLS_IMAGE | Built tools image pinned as image@sha256:digest |
+| NOVA_SIGNING_KEY | Protected **file** variable containing an unencrypted minisign private key |
+| NOVA_SIGNING_PUBLIC_KEY | Protected **file** variable containing the corresponding public key |
+| Signing variable environment scope | package-publish; verify jobs have no such environment |
+| NOVA_PUBLISH_ENABLED | false until the registry/key probes pass; true enables manual publish jobs |
+| Protected refs | REL1_46 and the intended v* release tag pattern |
+| Registry duplicate filenames | Disabled; verify rejection on this actual instance |
+
+The key's public half must also reach consumers through their independently reviewed trust configuration. Do not generate a production key in a pipeline or copy a host key without authorization. The implementation uses minisign's noninteractive unencrypted-key mode; encrypted keys need an explicitly chosen secret-decryption setup before use. GitLab explains [file and protected variables](https://docs.gitlab.com/ci/variables/).
+
+The publish job is manual, accepts only push pipelines on the nominated protected refs, and uses the package-publish environment with action prepare. It does not deploy a wiki. Keep signing variables environment-scoped, protected, and unavailable to merge request jobs. It requires a prior successful verify job and checked metadata matching its exact commit, pipeline, kind, and ref. One resource group serializes publication. A release tag must be v<committed extension version>; neither scripts nor jobs create source commits or tags.
+
+## registry proof and recovery
+
+Before production publication, authorize a disposable snapshot version on project 12 and prove actual upload/download, snapshot naming, duplicate rejection, and anonymous reads or the intended private read-token flow. Use a temporary test key and unreferenced version for the probe, keeping production signing variables disabled. Run the package and registry regression tests against the chosen tools image first. The local in-memory registry tests do not establish actual GitLab behavior.
+
+The publisher uses CI_JOB_TOKEN and the [Generic Package Registry endpoints](https://docs.gitlab.com/user/packages/generic_packages/). It uploads archive, archive signature, metadata signature, then package.json as the completion marker; it downloads and verifies the completed package before creating release links. Snapshots get no release announcement. Four-file publication is not an atomic server transaction.
+
+Retry the same job with its original verify artifacts after interruption. Already present archive bytes must match; existing signatures must verify the intended original contents. A partial metadata signature from a different provenance cannot be overwritten; recover using the original artifacts. A complete matching release reuses the original signed metadata, including its original pipeline URL. A conflicting version fails without deleting or replacing remote data. Failed read-back leaves the version unannounced for investigation. Do not delete an active version to make a pipeline green.
+
+Retain every package and tool image referenced by an active or rollback wiki build. Maintain an inventory of those pins before configuring snapshot cleanup. Changing the source version requires a deliberate source commit/tag; the former host-calendar version manager is not invoked.
+
+## wiki consumption
+
+Copy scripts/packaging/package.py and registry.py into the wiki's build tools, pin their reviewed revision, and install Python, zstd, and minisign in a temporary build stage. Supply the trusted public key and a package pin as reviewed wiki build inputs. The pin has this shape; these placeholder values do not name a published package:
+
+```json
+{
+  "extension": "NovaWebhook",
+  "package_name": "novawebhook",
+  "package_version": "4.0.0",
+  "repository": "https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+}
+```
+
+An anonymous public download/install uses:
+
+```sh
+python3 build/extension-packages/registry.py fetch \
+    --api-url https://gitlab.xffxe4.lol/api/v4 --project-id 12 \
+    --pin build/NovaWebhook.pin.json --public-key build/keys/extension-packages.pub \
+    --mediawiki 1.46.3 --php 8.4.28 \
+    --destination /verified/NovaWebhook --provenance /verified/NovaWebhook.package.json
+```
+
+Use the actual target versions. Private downloads add --token-env and --token-header DEPLOY-TOKEN; pass the read_package_registry token through a BuildKit secret mount in that single build step. The tool refuses redirects and credential-bearing URLs. Copy only /verified/NovaWebhook and its provenance into the final image, then use wfLoadExtension('NovaWebhook') once and run the wiki's smoke checks. Other extensions substitute project/package identity, source pin, compatibility requirements, install root, and key. The reference verifier's supported constraint syntax is documented in the [local workflow](extension-package-workflow.md).
+
+Keep the previous verified pin for rollback. The existing local publisher and old download service must remain until an actual consuming wiki build and rollback supply the phase 2 evidence. No external wiki has been changed by adding this CI configuration.
