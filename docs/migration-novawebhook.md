@@ -1,6 +1,6 @@
 # migrating from NovaDiscord
 
-NovaWebhook requires MediaWiki 1.46 or later and offers Discord messages and structured JSON endpoints. REL1_44 retains the old NovaDiscord baseline. This branch changes the installed extension identity; the Git repository URL remains unchanged.
+NovaWebhook requires MediaWiki 1.46 or later and offers Discord messages and structured JSON endpoints. REL1_44 retains the old NovaDiscord baseline. This branch changes the installed extension identity; the canonical source is now [jhn/mediawiki-nova-webook](https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook). Update checkout remotes when migrating from GitHub.
 
 ## installation and configuration
 

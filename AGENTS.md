@@ -20,6 +20,10 @@ rules belong here; reuse installed global skills for reusable procedures.
 
 ## project and architecture
 
+Canonical source: [jhn/mediawiki-nova-webook](https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook).
+The repository slug is `mediawiki-nova-webook`; the extension identity remains
+`NovaWebhook`. Preserve the configured SSH origin and GitHub mirror remote.
+
 NovaWebhook is an MIT-licensed PHP MediaWiki extension that sends Discord messages
 and structured JSON webhook notifications for wiki events. The development
 container uses PHP 8.4 and MediaWiki REL1_46; the manifest requires MediaWiki >= 1.46.0. Read the current version and

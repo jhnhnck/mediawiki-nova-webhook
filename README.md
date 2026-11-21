@@ -2,7 +2,7 @@
 
 NovaWebhook sends MediaWiki events to Discord and structured JSON webhook receivers. Handlers collect event data once; the Discord renderer turns that data into localized messages. Each endpoint selects its format and hook subscriptions.
 
-Existing NovaDiscord installations should follow the [migration guide](docs/migration-novawebhook.md). The Git repository URL remains unchanged.
+Existing NovaDiscord installations should follow the [migration guide](docs/migration-novawebhook.md). The canonical repository is [jhn/mediawiki-nova-webook](https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook).
 
 ## requirements
 
@@ -17,7 +17,7 @@ Use `REL1_46` for NovaWebhook 4.0.0. `REL1_44` retains the NovaDiscord baseline 
 Clone the release branch into the MediaWiki extensions directory:
 
 ```sh
-git clone --depth=1 --branch REL1_46 https://github.com/jhnhnck/mediawiki-extensions-NovaDiscord extensions/NovaWebhook
+git clone --depth=1 --branch REL1_46 https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook extensions/NovaWebhook
 ```
 
 Configure LocalSettings.php:

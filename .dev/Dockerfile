@@ -66,7 +66,7 @@ COPY --chown=www-data:www-data --chmod=770 $ASSETS/entry.zsh $APP_HOME/entry.zsh
 
 # setup extension
 
-# https://github.com/jhnhnck/mediawiki-extensions-NovaDiscord
+# https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook
 COPY --chown=www-data:www-data \
     --exclude=.dev --exclude=vendor \
     . ./extensions/NovaWebhook/
