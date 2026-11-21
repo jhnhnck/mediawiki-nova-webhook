@@ -4,6 +4,8 @@ Contract version: **1**. This document specifies the intended GitLab package int
 
 ## identities and versions
 
+See the [reference workflow](extension-package-workflow.md) for local build, signing, verification, and clean MediaWiki proof commands.
+
 | identity | meaning | NovaWebhook example |
 | --- | --- | --- |
 | source repository | Canonical project URL | `https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook` |

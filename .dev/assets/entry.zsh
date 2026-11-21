@@ -38,7 +38,7 @@ git rev-parse HEAD
 php --version
 composer show phpunit/phpunit --no-ansi
 
-local -a phpunit_args=("extensions/NovaWebhook/tests/phpunit" "$@")
+local -a phpunit_args=("${NOVA_PACKAGE_TESTS:-extensions/NovaWebhook/tests/phpunit}" "$@")
 (( ${#opt_stop} )) && phpunit_args=("--stop-on-failure" "${phpunit_args[@]}")
 
 if (( ${#opt_all} )); then

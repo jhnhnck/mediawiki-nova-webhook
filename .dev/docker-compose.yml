@@ -19,6 +19,7 @@ services:
         build:
             context: ../
             dockerfile: .dev/Dockerfile
+            target: mediawiki
         depends_on:
             database:
                 condition: service_healthy

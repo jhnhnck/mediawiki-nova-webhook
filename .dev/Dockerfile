@@ -1,4 +1,4 @@
-FROM php:8.4-fpm AS mediawiki
+FROM php:8.4-fpm AS mediawiki-base
 
 ENV TZ='America/New_York'
 ENV APP_HOME='/app'
@@ -66,10 +66,20 @@ COPY --chown=www-data:www-data --chmod=770 $ASSETS/entry.zsh $APP_HOME/entry.zsh
 
 # setup extension
 
+FROM mediawiki-base AS mediawiki
+
 # https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook
 COPY --chown=www-data:www-data \
     --exclude=.dev --exclude=vendor \
     . ./extensions/NovaWebhook/
 
+WORKDIR $APP_HOME
+CMD ["zsh", "./entry.zsh"]
+
+FROM mediawiki-base AS package-tests
+COPY --chown=www-data:www-data .build/package-install/NovaWebhook/ ./extensions/NovaWebhook/
+COPY --chown=www-data:www-data tests/packaging/ArchiveSmokeTest.php /app/package-tests/ArchiveSmokeTest.php
+COPY --chown=www-data:www-data tests/doubles/ /app/package-tests/doubles/
+ENV NOVA_PACKAGE_TESTS='/app/package-tests/ArchiveSmokeTest.php'
 WORKDIR $APP_HOME
 CMD ["zsh", "./entry.zsh"]
