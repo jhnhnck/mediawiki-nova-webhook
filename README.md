@@ -12,6 +12,8 @@ Existing NovaDiscord installations should follow the [migration guide](docs/migr
 
 Use `REL1_46` for NovaWebhook 4.0.0. `REL1_44` retains the NovaDiscord baseline for older installations. Development and integration verification use PHP 8.4 with MediaWiki REL1_46.
 
+The [MediaWiki extension package contract](docs/mediawiki-extension-package-contract.md) describes GitLab publishers and wiki build consumers. CI publication is planned in the [packaging migration](docs/plans/gitlab-extension-packages/plan.md); the current local publisher remains active until consumer cutover.
+
 ## installation
 
 Clone the release branch into the MediaWiki extensions directory:

@@ -136,3 +136,7 @@ message conventions and existing Git history.
 - [scripts/publish-package.zsh](scripts/publish-package.zsh) publishes signed
   artifacts using [package.conf](package.conf). Do not run it to validate a
   migration or instruction change.
+- [docs/mediawiki-extension-package-contract.md](docs/mediawiki-extension-package-contract.md)
+  defines the intended publisher/consumer interface. The GitLab CI migration is
+  tracked in [docs/plans/gitlab-extension-packages/plan.md](docs/plans/gitlab-extension-packages/plan.md);
+  the contract alone does not establish that registry publication is operational.
