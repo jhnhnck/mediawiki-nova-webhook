@@ -1,69 +1,18 @@
-stages:
-  - verify
-  - publish
-
+# disposable branch only - do not merge
 workflow:
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_TAG'
-    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
-      when: never
-    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_PROJECT_ID == "12" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "ci/registry-probe-8"'
 
-variables:
-  GIT_DEPTH: "0"
-  DOCKER_HOST: tcp://docker:2375
-  DOCKER_TLS_CERTDIR: ""
-  NOVA_PUBLISH_ENABLED: "false"
-  NOVA_PACKAGE_TOOLS_IMAGE: docker:29-cli@sha256:34507eb5069d8be82c95dd3b6987d4250fd5fee49b82e2509b7d7a7030740d6d
-
-default:
+registry-probe:
   image: $NOVA_PACKAGE_TOOLS_IMAGE
-  services:
-    - name: docker:29-dind@sha256:4bbc7223f81db790097c6dea42fb93e05b8fead4f0431fbe6ccaba6e8473201c
-      alias: docker
-      command: ["--tls=false"]
-      variables:
-        HEALTHCHECK_TCP_PORT: "2375"
-  before_script:
-    - if ! command -v python3 || ! command -v minisign || ! command -v zstd || ! command -v git; then apk add --no-cache git python3 minisign zstd; fi
-    - docker info
-    - docker compose version
-
-verify:
   tags: [docker]
-  stage: verify
+  variables:
+    GIT_DEPTH: "0"
   script:
-    - sh scripts/packaging/ci_verify.sh
-  after_script:
-    - docker compose -p "nw-${CI_PROJECT_ID}-${CI_PIPELINE_ID}-${CI_JOB_ID}-source" -f .dev/docker-compose.yml down --remove-orphans
-    - docker compose -p "nw-${CI_PROJECT_ID}-${CI_PIPELINE_ID}-${CI_JOB_ID}-archive" -f .dev/docker-compose.yml -f .dev/package-compose.yml down --remove-orphans
+    - python3 scripts/packaging/registry_probe.py
   artifacts:
+    when: always
     expire_in: 7 days
     paths:
-      - .build/checked/
-      - .build/tool-versions.txt
-
-publish:
-  stage: publish
-  needs:
-    - job: verify
-      artifacts: true
-  services: []
-  before_script:
-    - python3 --version
-    - minisign -v
-    - zstd --version
-  environment:
-    name: package-publish
-    action: prepare
-  resource_group: extension-package-publication
-  script:
-    - sh scripts/packaging/ci_publish.sh
-  rules:
-    - if: '$NOVA_PUBLISH_ENABLED == "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
-      when: manual
-      allow_failure: false
-    - if: '$NOVA_PUBLISH_ENABLED == "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "REL1_46"'
-      when: manual
-      allow_failure: false
+      - disposable.pub
+      - probe-pin.json
