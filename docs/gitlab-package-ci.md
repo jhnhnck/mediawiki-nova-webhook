@@ -4,7 +4,7 @@ The pipeline in .gitlab-ci.yml implements the [package contract](mediawiki-exten
 
 ## runner and checks
 
-The Docker runner is assumed ready. The checked-in connection uses a job-local Docker-in-Docker service on port 2375, with no host port publication. It needs the runner's existing support for privileged DinD. The first job runs docker info and docker compose version. If the configured runner instead supplies a host socket, remove the DinD service and set DOCKER_HOST to that socket; use the same Compose isolation rules. These are connection choices, not runner installation instructions. GitLab documents the [Docker connection options](https://docs.gitlab.com/ci/docker/using_docker_build/).
+The `verify` job requires a runner tagged `docker`. The checked-in connection uses a job-local Docker-in-Docker service on port 2375, with no host port publication. It needs the runner's existing support for privileged DinD. The first job runs docker info and docker compose version. If the configured runner instead supplies a host socket, remove the DinD service and set DOCKER_HOST to that socket; use the same Compose isolation rules. These are connection choices, not runner installation instructions. GitLab documents the [Docker connection options](https://docs.gitlab.com/ci/docker/using_docker_build/).
 
 The verify job runs package tests, source integration tests, Composer checks/Phan, reproducibility/signature checks with a disposable key, and archive-only MediaWiki tests. No production signing key is required. Eligible release tags and REL1_46 snapshots then produce the checked archive and metadata as seven-day job artifacts. Publishing uses those exact archive bytes rather than rebuilding. Wiki build mode never selects the extension version.
 
