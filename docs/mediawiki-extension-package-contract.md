@@ -1,6 +1,21 @@
 # MediaWiki extension package contract
 
-Contract version: **1**. This document specifies the intended GitLab package interface for extension repositories and consuming wiki builds. It is a specification, not evidence that this repository already publishes through CI. The current publisher remains in place until the [migration plan](plans/gitlab-extension-packages/plan.md) is executed and consumers switch successfully.
+**Contract version 1** defines how extension repositories publish signed GitLab generic packages and how wiki builds verify and install them. The [CI setup guide](gitlab-package-ci.md) covers configuration and recovery. The [migration plan](plans/gitlab-extension-packages/plan.md) tracks production publication and wiki adoption.
+
+## NovaWebhook distribution
+
+| Setting | Value |
+| --- | --- |
+| Source, tags, pipelines and GitLab releases | [jhn/mediawiki-nova-webook](https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook), project `12` |
+| Generic Package Registry | [pkgs/mediawiki-extensions](https://gitlab.xffxe4.lol/pkgs/mediawiki-extensions), project `17` |
+| API base for the runner and wiki builder | `https://gitlab.auroch-vector.ts.net/api/v4` over Tailscale |
+| Anonymous reads | No GitLab token required from a builder with network access to that endpoint |
+| Production Minisign key ID | `A48A22C26E4034B8` |
+| Snapshot branch | `REL1_46` |
+
+**Release status.** The manifest declares `4.0.0`. Production publication is pending. Wait for the signed release before pinning it in the wiki.
+
+[Pipeline 12, job 40](https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook/-/jobs/40) published `snapshot-12-ge1d2e1e7739b` from project 12 to project 17. GitLab rejected a duplicate filename. The job downloaded all four files anonymously and verified both signatures, the archive digest and extraction. **This snapshot used a disposable key. Never pin it for a wiki.**
 
 ## identities and versions
 
@@ -9,17 +24,15 @@ See the [reference workflow](extension-package-workflow.md) for local build, sig
 | identity | meaning | NovaWebhook example |
 | --- | --- | --- |
 | source repository | Canonical project URL | `https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook` |
-| Source project | Owns source commits, tags and releases | `12` |
-| Distribution project | `pkgs/mediawiki-extensions` stores generic packages | `17` |
 | package name | Stable registry identifier, independent of repository slug | `novawebhook` |
 | extension name | Installed directory and MediaWiki loading identity | `NovaWebhook` |
 | extension version | Committed extension.json version | `4.0.0` |
 | package version | Immutable registry version identifying a release or snapshot | `4.0.0` |
 | source revision | Full Git commit ID whose source was built | Commit selected by the pipeline |
 
-A release tag is `v<extension-version>`, such as `v4.0.0`. The tag and committed manifest must agree; publishing must not bump versions, create source commits, or calculate versions from a host-specific calendar. Development snapshots use `snapshot-<pipeline-id>-g<short-commit>` and retain the committed extension version in extension.json. Snapshot metadata records its source branch. The producer verifies this naming on the target GitLab instance before enabling uploads.
+A release tag is `v<extension-version>`, such as `v4.0.0`. The tag must match the committed manifest. Publishing must preserve the version and commit selected by the tag. Snapshots use `snapshot-<pipeline-id>-g<first-12-commit-hex-digits>` and retain the extension version in extension.json. Snapshot metadata records the source branch.
 
-Package versions are immutable. A consumer pins one version and its full commit ID and archive SHA-256. A stable release and a development snapshot are different kinds of package, not mutable filenames. The wiki's dev/prod image mode does not implicitly choose an extension version. Optional release discovery resolves once into a pinned reference before building; project-wide latest-release ordering is not a MediaWiki compatibility policy.
+Package versions are immutable. Pin the package version, full source commit ID and archive SHA-256 together. Resolve any release discovery before building. The wiki's dev/prod image mode does not select an extension version.
 
 ## package contents
 
@@ -83,14 +96,20 @@ The metadata signature binds the source, intended compatibility, and archive dig
 6. Upload the four files to the Generic Package Registry, then download them again and repeat verification
 7. Create release links only after the complete package passes read-back verification
 
-CI authentication and storage use GitLab's documented [Generic Package Registry interface](https://docs.gitlab.com/user/packages/generic_packages/). Publishing jobs use CI_JOB_TOKEN; private external downloads use a deploy token scoped to read_package_registry. A public project's anonymous package-read behavior still needs an actual file download test. Publication uses this endpoint, with the file supplied as the request body:
+For NovaWebhook, project 17 allowlists the source project for job token access. The user starting the job needs permission to publish there. The `pkgs` group must disable duplicate generic filenames with no matching exception. Set `NOVA_PACKAGE_PROJECT_ID=17` and `NOVA_PACKAGE_API_URL=https://gitlab.auroch-vector.ts.net/api/v4`. The publisher sends each file as the request body to the [Generic Package Registry](https://docs.gitlab.com/user/packages/generic_packages/).
 
 ```text
 PUT ${NOVA_PACKAGE_API_URL}/projects/${NOVA_PACKAGE_PROJECT_ID}/packages/generic/${PACKAGE_NAME}/${PACKAGE_VERSION}/${FILE_NAME}
 JOB-TOKEN: ${CI_JOB_TOKEN}
 ```
 
-Keep signing material outside the repository. Supply a usable key through a protected file variable and verify noninteractive signing before enabling the publishing job. Signing/publishing rules must restrict execution to the designated protected release tags and snapshot branch; ordinary merge-request validation does not need signing credentials. GitLab documents [protected and file variables](https://docs.gitlab.com/ci/variables/).
+The [pipeline](../.gitlab-ci.yml) uses three jobs with distinct roles.
+
+- `verify` checks the source and archive. Eligible builds retain the checked archive and metadata for seven days.
+- `registry-probe` runs manually on a web pipeline for protected `REL1_46` while `NOVA_PUBLISH_ENABLED=false`. It uses a disposable key. Check the job result directly because this job is optional.
+- `publish` runs manually after verification when `NOVA_PUBLISH_ENABLED=true` at pipeline creation. It requires a push to protected `REL1_46` for snapshots or a protected version tag for releases. It signs the checked files without rebuilding. After read-back verification, a release gets four asset links in source project 12 pointing to project 17. Snapshots have no release announcement.
+
+Keep `NOVA_SIGNING_KEY` and `NOVA_SIGNING_PUBLIC_KEY` in protected GitLab file variables scoped to `package-publish`. The publisher requires a noninteractive Minisign key and a tools image pinned by digest. The tools image stays in the source project's Container Registry.
 
 Upload archive and archive signature first, then metadata signature, and package.json last as the completion marker. The registry does not provide an atomic transaction over these four requests. Consumers require the marker and all verification steps; a partially uploaded directory is not a published package for this contract. A release link is an announcement, not storage. [Release asset links](https://docs.gitlab.com/api/releases/links/) point to the completed versioned registry files.
 
@@ -108,7 +127,7 @@ For NovaWebhook, a future versioned archive URL is:
 https://gitlab.auroch-vector.ts.net/api/v4/projects/17/packages/generic/novawebhook/4.0.0/NovaWebhook.tar.zst
 ```
 
-This address specifies the interface; no 4.0.0 registry package was uploaded when this document was written. Extensions sharing the distribution project use distinct package names. Each extension supplies its own package name, package version, extension root, and trust key. The source repository slug does not determine the installed extension directory.
+Use the independently provisioned full Minisign public key corresponding to `A48A22C26E4034B8`. The key ID alone cannot verify a signature. Once the release is published, review the signed metadata against the release tag and record `source.commit` and `archive.sha256` in the [wiki pin file](gitlab-package-ci.md#wiki-consumption). Keep `source.repository` set to the canonical source URL in project 12 even though downloads use project 17. Each extension sharing the registry needs its own package name, install root and trust configuration.
 
 The build performs these steps in order:
 
@@ -123,11 +142,11 @@ The build performs these steps in order:
 The existing minisign verification interface remains usable:
 
 ```sh
-minisign -V -p /trusted/extension-packages.pub -m package.json -x package.json.minisig
-minisign -V -p /trusted/extension-packages.pub -m NovaWebhook.tar.zst -x NovaWebhook.tar.zst.minisig
+minisign -V -H -p /trusted/extension-packages.pub -m package.json -x package.json.minisig
+minisign -V -H -p /trusted/extension-packages.pub -m NovaWebhook.tar.zst -x NovaWebhook.tar.zst.minisig
 ```
 
-These commands cover signatures only; they do not replace identity, compatibility, digest, or archive-member checks. Public downloads can omit authentication. For private packages, supply the read token through a [BuildKit secret mount](https://docs.docker.com/build/building/secrets/); tokens must not become Docker build arguments, persisted environment values, image layers, or logged URLs. An in-GitLab consumer may use a scoped job token when the producing project's allowlist permits it; validate that flow on the instance rather than assuming cross-project access.
+These commands cover signatures only; they do not replace identity, compatibility, digest, or archive-member checks. Public downloads can omit authentication. For private packages, supply a deploy token scoped to `read_package_registry` through a [BuildKit secret mount](https://docs.docker.com/build/building/secrets/); tokens must not become Docker build arguments, persisted environment values, image layers, or logged URLs. An in-GitLab consumer may use a scoped job token when the distribution project's allowlist permits it; validate that flow on the instance rather than assuming cross-project access.
 
 Record the package version, source revision, archive digest, and producer pipeline URL in the built wiki's provenance record. Retain the previous verified package reference for rollback. Updating the installed loading name is part of migration: this project installs into NovaWebhook and uses `wfLoadExtension('NovaWebhook')`, even where an old wiki currently refers to NovaDiscord.
 

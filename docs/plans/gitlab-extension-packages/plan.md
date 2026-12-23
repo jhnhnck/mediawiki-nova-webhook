@@ -26,11 +26,11 @@
 
 ## distribution project decision
 
-Pipeline 10 verified a disposable signed snapshot and anonymous retrieval through the internal API on project 12. The registry accepted the duplicate metadata file with HTTP 201. Project 12 belongs to a personal namespace. Move generic package storage to a group project with duplicate protection, retaining project 12 for source and release announcements. The [setup guide](../../gitlab-package-ci.md) covers cross-project access. The internal API confirmed that project 17 is the public group project `pkgs/mediawiki-extensions`. Its anonymous generic package listing was empty. Cross-project publication, duplicate rejection and anonymous artifact downloads still need a live probe before production publication.
+Pipeline 10 showed that personal project 12 accepted duplicate metadata. Project 12 retains source and release announcements. The public group project `pkgs/mediawiki-extensions` (17) stores generic packages. [Job 40 in pipeline 12](https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook/-/jobs/40) verified cross-project publication, duplicate rejection, anonymous retrieval over Tailscale, signature and digest verification, and extraction. The [contract](../../mediawiki-extension-package-contract.md#novawebhook-distribution) identifies the disposable snapshot. Production signing in CI and release publication remain pending.
 
 ## accepted risks
 
-Cross-project authentication and duplicate rejection still require live verification. Phase 0 proves local production and consumption with disposable keys; phase 1 starts with the smallest authorized registry round trip before release publication. Four-file uploads are not atomic, so signed metadata is uploaded last and consumers reject incomplete sets. Keep the old publisher and rollback packages until phase 2 supplies real consumer evidence. Detailed probes are in [pre-mortem.md](pre-mortem.md).
+Four-file uploads are not atomic, so signed metadata is uploaded last and consumers reject incomplete sets. Keep the old publisher and rollback packages until phase 2 supplies real consumer evidence. Detailed probes are in [pre-mortem.md](pre-mortem.md).
 
 ---
 
