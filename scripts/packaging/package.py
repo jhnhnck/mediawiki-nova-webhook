@@ -132,8 +132,21 @@ def sign(directory: Path, secret_key: Path, public_key: Path) -> None:
     require(metadata["archive"]["file"] == f"{metadata['extension']}.tar.zst", "Unexpected archive filename")
     for name in (metadata["archive"]["file"], "package.json"):
         path = directory / name
-        run("minisign", "-S", "-W", "-s", str(secret_key), "-m", str(path), stdin=subprocess.DEVNULL)
-        verify_signature(path, public_key)
+        try:
+            run("minisign", "-S", "-W", "-s", str(secret_key), "-m", str(path), stdin=subprocess.DEVNULL)
+        except subprocess.CalledProcessError as error:
+            # keep raw key parser output out of job logs
+            diagnostic = (error.stderr or b"").lower()
+            if b"secret key" in diagnostic or b"base64" in diagnostic or b"password" in diagnostic:
+                raise ValueError("Minisign could not load the signing key. Check NOVA_SIGNING_KEY for the complete "
+                                 "unencrypted two-line secret key file, including the comment line.") from None
+            raise ValueError(f"Minisign signing failed for {name} (exit {error.returncode}). "
+                             "Check the noninteractive key and output directory permissions.") from None
+        try:
+            verify_signature(path, public_key)
+        except subprocess.CalledProcessError:
+            raise ValueError(f"Minisign signed {name} but verification failed. Check that NOVA_SIGNING_PUBLIC_KEY "
+                             "contains the complete matching public key file.") from None
 
 
 def verify_signature(path: Path, public_key: Path) -> None:

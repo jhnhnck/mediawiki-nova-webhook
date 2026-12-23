@@ -42,6 +42,12 @@ The key's public half must also reach consumers through their independently revi
 
 The publish job is manual, accepts only push pipelines on the nominated protected refs, and uses the package-publish environment with action prepare. It does not deploy a wiki. Keep signing variables environment-scoped, protected, and unavailable to merge request jobs. It requires a prior successful verify job and checked metadata matching its exact commit, pipeline, kind, and ref. One resource group serializes publication. A release tag must be v<committed extension version>; neither scripts nor jobs create source commits or tags.
 
+## signing failures
+
+If `minisign -S -W` exits with status 2, check the protected `NOVA_SIGNING_KEY` file variable in the source project. Its value must contain the complete unencrypted CI key file with the original comment on line one and the key on line two. Preserve the actual line break. Supplying only the payload or base64-encoding the entire file can produce this error. Check that `NOVA_SIGNING_PUBLIC_KEY` contains the matching public key file. Keep both scoped to `package-publish` and disable variable expansion. Never print key contents in the job log.
+
+Signing and local verification run before upload. After correcting the variables, retry the failed `publish` job while the checked artifacts are available. Keep the release tag unchanged.
+
 ## registry proof and recovery
 
 Before production publication, authorize a disposable snapshot version on the distribution project and prove actual upload/download, snapshot naming, duplicate rejection, and anonymous reads or the intended private read-token flow. Use a temporary test key and unreferenced version for the probe, keeping production signing variables disabled. Run the package and registry regression tests against the chosen tools image first. The local in-memory registry tests do not establish actual GitLab behavior.

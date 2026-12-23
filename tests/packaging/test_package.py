@@ -142,6 +142,19 @@ class PackageTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.verify(public_key=public)
 
+    def test_signing_rejects_incomplete_secret_without_logging_contents(self) -> None:
+        incomplete = self.directory / "incomplete.key"
+        incomplete.write_bytes(self.secret.read_bytes().splitlines()[1])
+        with self.assertRaisesRegex(ValueError, "NOVA_SIGNING_KEY") as caught:
+            package.sign(self.directory, incomplete, self.public)
+        self.assertNotIn(incomplete.read_text(), str(caught.exception))
+
+    def test_signing_reports_mismatched_public_key(self) -> None:
+        other = self.directory / "other.pub"
+        package.run("minisign", "-G", "-W", "-p", str(other), "-s", str(other.with_suffix(".key")))
+        with self.assertRaisesRegex(ValueError, "NOVA_SIGNING_PUBLIC_KEY"):
+            package.sign(self.directory, self.secret, other)
+
     def test_rejects_signed_invalid_metadata(self) -> None:
         original = copy.deepcopy(self.metadata)
         for field, value in (("contract_version", 2), ("kind", "unknown"), ("extension_version", "9.0.0")):
