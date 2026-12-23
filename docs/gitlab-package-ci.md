@@ -54,29 +54,30 @@ Retain every package and tool image referenced by an active or rollback wiki bui
 
 ## wiki consumption
 
-Copy scripts/packaging/package.py and registry.py into the wiki's build tools, pin their reviewed revision, and install Python, zstd, and minisign in a temporary build stage. Supply the trusted public key and a package pin as reviewed wiki build inputs. The pin has this shape; these placeholder values do not name a published package:
+Copy `scripts/packaging/package.py` and `registry.py` into the wiki build tools at a reviewed revision. Install Python, `zstd` and `minisign`, and the trusted public key in the build stage. Save the following configuration as `build/NovaWebhook.track.json`.
 
 ```json
 {
   "extension": "NovaWebhook",
   "package_name": "novawebhook",
-  "package_version": "4.0.0",
-  "repository": "https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook",
-  "commit": "0123456789abcdef0123456789abcdef01234567",
-  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  "major": 4,
+  "repository": "https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook"
 }
 ```
 
-An anonymous public download/install uses:
+Run this step fresh on each build so a cached image layer cannot hide new releases. The [selection rules](mediawiki-extension-package-contract.md#automatic-minor-and-patch-updates) follow stable `4.x` releases. The builder needs Tailscale access to project 17.
 
 ```sh
 python3 build/extension-packages/registry.py fetch \
     --api-url https://gitlab.auroch-vector.ts.net/api/v4 --project-id 17 \
-    --pin build/NovaWebhook.pin.json --public-key build/keys/extension-packages.pub \
+    --track build/NovaWebhook.track.json --public-key build/keys/extension-packages.pub \
     --mediawiki 1.46.3 --php 8.4.28 \
-    --destination /verified/NovaWebhook --provenance /verified/NovaWebhook.package.json
+    --destination /verified/NovaWebhook --provenance /verified/NovaWebhook.package.json \
+    --resolved-pin /verified/NovaWebhook.pin.json
 ```
 
-Use the actual target versions. Private downloads add --token-env and --token-header DEPLOY-TOKEN; pass the read_package_registry token through a BuildKit secret mount in that single build step. The tool refuses redirects and credential-bearing URLs. Copy only /verified/NovaWebhook and its provenance into the final image, then use wfLoadExtension('NovaWebhook') once and run the wiki's smoke checks. Other extensions substitute project/package identity, source pin, compatibility requirements, install root, and key. The reference verifier's supported constraint syntax is documented in the [local workflow](extension-package-workflow.md).
+Save the generated pin with the build artifacts. For rollback or an exact rebuild, restore a known-good pin and replace `--track build/NovaWebhook.track.json` with `--pin build/NovaWebhook.pin.json` in the same command. This skips discovery and verifies the exact version, source commit and archive digest. Resume `--track` for automatic updates.
+
+Use the actual target versions. Private downloads add --token-env and --token-header DEPLOY-TOKEN; pass the read_package_registry token through a BuildKit secret mount in that single build step. The tool refuses redirects and credential-bearing URLs. Copy only /verified/NovaWebhook and its provenance into the final image, then use wfLoadExtension('NovaWebhook') once and run the wiki's smoke checks. Other extensions substitute project/package identity, source repository, tracked major, compatibility requirements, install root, and key. The reference verifier's supported constraint syntax is documented in the [local workflow](extension-package-workflow.md).
 
 Keep the previous verified pin for rollback. The existing local publisher and old download service must remain until an actual consuming wiki build and rollback supply the phase 2 evidence. No external wiki has been changed by adding this CI configuration.

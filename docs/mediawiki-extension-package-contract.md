@@ -13,7 +13,7 @@
 | Production Minisign key ID | `A48A22C26E4034B8` |
 | Snapshot branch | `REL1_46` |
 
-**Release status.** The manifest declares `4.0.0`. Production publication is pending. Wait for the signed release before pinning it in the wiki.
+**Release status.** The manifest declares `4.0.0`. Production publication is pending. Automatic selection requires at least one signed stable release.
 
 [Pipeline 12, job 40](https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook/-/jobs/40) published `snapshot-12-ge1d2e1e7739b` from project 12 to project 17. GitLab rejected a duplicate filename. The job downloaded all four files anonymously and verified both signatures, the archive digest and extraction. **This snapshot used a disposable key. Never pin it for a wiki.**
 
@@ -32,7 +32,13 @@ See the [reference workflow](extension-package-workflow.md) for local build, sig
 
 A release tag is `v<extension-version>`, such as `v4.0.0`. The tag must match the committed manifest. Publishing must preserve the version and commit selected by the tag. Snapshots use `snapshot-<pipeline-id>-g<first-12-commit-hex-digits>` and retain the extension version in extension.json. Snapshot metadata records the source branch.
 
-Package versions are immutable. Pin the package version, full source commit ID and archive SHA-256 together. Resolve any release discovery before building. The wiki's dev/prod image mode does not select an extension version.
+### automatic minor and patch updates
+
+**Each wiki build selects the latest stable release in the configured major version.** NovaWebhook tracks `4.x`. A build with `4.9.9`, `4.10.0`, `4.10.2` and `5.0.0` available selects `4.10.2`. Moving to `5.x` requires changing the configured major. A running wiki changes only when a new build is deployed.
+
+List all pages of generic packages for the exact package name in project 17. Consider only entries with status `default` and numeric `major.minor.patch` versions. Exclude prereleases, snapshots and other majors. Compare version components as integers. Resolve once per build and use the same immutable version for all four downloads. Run discovery outside any cached Docker layer that could reuse a previous selection.
+
+Fail the build if no release matches or if the newest match fails signature, identity, compatibility, integrity or installation checks. Never silently fall back to an older release. Retain the verified version, source commit and digest for explicit rollback or reproducible rebuilds. Normal builds discover releases again.
 
 ## package contents
 
@@ -119,7 +125,7 @@ Run tests in a CI-unique Docker Compose project, such as `nw-${CI_PROJECT_ID}-${
 
 ## wiki consumer setup
 
-Keep a package reference in the wiki's source or build inputs. It contains the registry base URL, project ID, package name/version, extension name, source commit, archive SHA-256, and trusted public-key identity. Update this reference deliberately for releases, snapshots, or rollback; do not fetch a moving stable/latest archive independently for each download.
+Configure the registry endpoint, distribution project, package and extension names, canonical source repository, major version and independently trusted public key. See the [wiki build example](gitlab-package-ci.md#wiki-consumption) for the tracking file and rollback command.
 
 For NovaWebhook, a future versioned archive URL is:
 
@@ -127,14 +133,14 @@ For NovaWebhook, a future versioned archive URL is:
 https://gitlab.auroch-vector.ts.net/api/v4/projects/17/packages/generic/novawebhook/4.0.0/NovaWebhook.tar.zst
 ```
 
-Use the independently provisioned full Minisign public key corresponding to `A48A22C26E4034B8`. The key ID alone cannot verify a signature. Once the release is published, review the signed metadata against the release tag and record `source.commit` and `archive.sha256` in the [wiki pin file](gitlab-package-ci.md#wiki-consumption). Keep `source.repository` set to the canonical source URL in project 12 even though downloads use project 17. Each extension sharing the registry needs its own package name, install root and trust configuration.
+Use the independently provisioned full Minisign public key corresponding to `A48A22C26E4034B8`. The key ID alone cannot verify a signature. Keep `source.repository` set to the canonical source URL in project 12 even though downloads use project 17. Each extension sharing the registry needs its own package name, install root and trust configuration.
 
 The build performs these steps in order:
 
-1. Download package.json and its signature from the pinned registry version; an HTTP failure or missing file fails the build
+1. Download package.json and its signature from the selected registry version; an HTTP failure or missing file fails the build
 2. Verify the metadata signature using the independently pinned key
-3. Check contract version, extension/package identity, source revision, requirements, and archive filename/root against the wiki's package reference; reject unexpected filenames instead of following metadata to another host
-4. Download the archive and signature from that same registry version; verify the archive signature and match its digest against both signed metadata and the wiki's pinned reference
+3. Check the contract version, configured identities, source repository, full commit format, requirements and archive filename/root. For automatic selection require a signed release whose package version, extension version and tag match the selected version
+4. Download the archive and signature from that same registry version; verify the archive signature and match its digest against signed metadata. For explicit rollback also match the saved commit and digest
 5. Validate the archive member paths and types, then extract into a temporary directory and check the shipped extension.json identity, version, and requirements against the signed metadata
 6. Confirm the target MediaWiki/PHP versions satisfy the requirements and install the verified directory into `extensions/<ExtensionName>`; a multi-stage image copies only this tree and its provenance into the final image
 7. Load the extension once with wfLoadExtension and run the wiki's normal integration/smoke checks
@@ -154,6 +160,9 @@ Record the package version, source revision, archive digest, and producer pipeli
 
 | scenario | required result |
 | --- | --- |
+| New minor or patch in the tracked major | Next build selects the highest stable version |
+| New major, prerelease or snapshot | Automatic selection ignores it |
+| Latest matching release fails validation | Build stops without a downgrade |
 | Same commit and pinned build inputs packaged twice | Same archive digest |
 | Missing metadata, signature, or archive | Build fails before installation |
 | Modified archive or metadata | Signature/digest verification fails |

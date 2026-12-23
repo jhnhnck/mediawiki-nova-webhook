@@ -5,7 +5,7 @@
 - Replace NovaWebhook's bespoke local release build with checked GitLab CI artifacts and immutable Generic Package Registry versions
 - Preserve minisign verification and bind each installable archive to signed identity, compatibility, digest, and source provenance
 - Make the [package contract](../../mediawiki-extension-package-contract.md) usable by independent extension repositories and wiki image builds
-- Demonstrate a pinned wiki installation and rollback before retiring the existing publisher
+- Demonstrate automatic minor and patch updates and rollback before retiring the existing publisher
 
 ## non-goals
 
@@ -56,7 +56,7 @@ Four-file uploads are not atomic, so signed metadata is uploaded last and consum
 
 ### phase 2 - wiki adoption and publisher retirement
 
-**scope:** Finish the generic wiki build example using a pinned package reference, independently trusted public key, safe extraction, manifest compatibility checks, provenance, and optional BuildKit read-token secret. Cover a second extension identity in the reference fixture without creating another service. Prepare the actual consuming wiki's separately scoped change from old NovaDiscord service URLs/loading paths to NovaWebhook registry references. Keep build mode separate from extension version selection. Exercise an adopted package and a prior known-good pin for rollback. Retire scripts/publish-package.zsh, package.conf, and obsolete distribution instructions only once no active consumer still needs them; removal of external services is a separate operator action.
+**scope:** Finish the generic wiki build example using automatic stable release selection within the configured major, independently trusted public key, safe extraction, manifest compatibility checks, provenance, and optional BuildKit read-token secret. Cover a second extension identity in the reference fixture without creating another service. Prepare the actual consuming wiki's separately scoped change from old NovaDiscord service URLs/loading paths to NovaWebhook registry references. Keep build mode separate from extension version selection. Exercise an adopted package and a prior known-good pin for rollback. Retire scripts/publish-package.zsh, package.conf, and obsolete distribution instructions only once no active consumer still needs them; removal of external services is a separate operator action.
 
 **dod:** Generic publisher and consumer instructions are usable without this checkout's private paths or host calendar configuration. A clean consumer fixture downloads, verifies, installs, and loads the authorized published package; wrong keys/pins and incompatible targets fail before installation. A second identity works using the documented substitutions. The actual consuming wiki's authorized build records its package version, full commit, digest, and pipeline, passes its normal smoke checks, and rebuilds with the previous known-good pin. If no earlier registry version exists, publish and verify a rollback baseline before cutover. Attach the consumer change/build evidence and retention inventory. Only then remove the local publisher and confirm no active references to the old URL or installed directory remain. If external consumer work is not authorized or verified, record the handoff and leave this phase open and the old publisher available.
 

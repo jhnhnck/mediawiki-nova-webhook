@@ -5,7 +5,7 @@ import importlib.util
 import json
 import io
 import os
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from pathlib import Path
 import subprocess
 import sys
@@ -60,6 +60,50 @@ class RegistryTest(unittest.TestCase):
 
     def publish(self) -> dict:
         return registry.publish(self.remote, self.fixture.directory, self.fixture.public, "1.46.3", "8.4.28")
+
+    def track(self) -> dict:
+        return dict(extension="NovaWebhook", package_name="novawebhook", major=4,
+                    repository=self.fixture.pin["repository"])
+
+    @staticmethod
+    def release_row(version: str) -> dict:
+        return dict(name="novawebhook", package_type="generic", status="default", version=version)
+
+    def test_track_uses_numeric_order_and_checks_all_pages(self) -> None:
+        first = [self.release_row("4.9.99")] * 100
+        second = [self.release_row(value) for value in
+                  ("4.10.10", "4.10.9", "4.11.0-rc1", "snapshot-123-gabcd", "5.0.0")]
+        second.extend([dict(self.release_row("4.99.0"), name="novawebhook-extra"),
+                       dict(self.release_row("4.98.0"), status="processing")])
+        self.remote.request = Mock(side_effect=[json.dumps(first), json.dumps(second)])
+        result = registry.latest_release(self.remote, self.track())
+        self.assertEqual("4.10.10", result["package_version"])
+        self.assertIn("&page=2", self.remote.request.call_args.args[1])
+
+    def test_track_requires_a_stable_release(self) -> None:
+        self.remote.request = Mock(return_value=json.dumps([self.release_row(self.fixture.pin["package_version"])]))
+        with self.assertRaisesRegex(ValueError, "No stable"):
+            registry.latest_release(self.remote, self.track())
+
+    def test_track_verifies_signed_identity_and_preserves_rollback_pin(self) -> None:
+        self.fixture.metadata.update(kind="release", package_version="4.0.0")
+        self.fixture.metadata["source"] = dict(repository=self.track()["repository"],
+                                               commit=self.fixture.pin["commit"], ref="v4.0.0")
+        self.fixture.resign()
+        self.publish()
+        self.remote.request = Mock(return_value=json.dumps([self.release_row("4.0.0")]))
+        root = Path(self.fixture.temporary.name)
+        targets = (self.fixture.public, "1.46.3", "8.4.28")
+        result = registry.download(self.remote, self.track(), root / "latest", *targets, track_latest=True)
+        pin = registry.pin_from_metadata(result)
+        self.assertEqual(self.fixture.metadata, registry.download(self.remote, pin, root / "rollback", *targets))
+        self.remote.request.assert_called_once()
+        with self.assertRaisesRegex(ValueError, "repository"):
+            registry.download(self.remote, dict(self.track(), repository="https://other.test"),
+                              root / "wrong", *targets, track_latest=True)
+        self.remote.request.return_value = json.dumps([self.release_row("4.1.0"), self.release_row("4.0.0")])
+        with self.assertRaisesRegex(ValueError, "package_version"):
+            registry.download(self.remote, self.track(), root / "mismatch", *targets, track_latest=True)
 
     def test_round_trip_upload_order_and_pinned_install(self) -> None:
         metadata = self.publish()

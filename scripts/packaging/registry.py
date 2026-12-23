@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -74,14 +75,48 @@ def required_download(registry: Registry, pin: dict, filename: str, directory: P
     (directory / filename).write_bytes(data)
 
 
+def latest_release(registry: Registry, track: dict) -> dict:
+    name = track["package_name"]
+    major = track["major"]
+    package.require(package.safe_name(name) and package.safe_name(track["extension"]), "Invalid package identity")
+    package.require(type(major) is int and major >= 0, "Expected a nonnegative integer major version")
+    best = None
+    page = 1
+    while True:
+        path = f"packages?package_type=generic&package_name={name}&per_page=100&page={page}"
+        response = registry.request("GET", path)
+        package.require(response is not None, "Missing package listing")
+        rows = json.loads(response)
+        package.require(isinstance(rows, list), "Invalid package listing")
+        for row in rows:
+            # GitLab's package_name filter is fuzzy
+            if row["name"] != name or row["package_type"] != "generic" or row["status"] != "default":
+                continue
+            value = row["version"]
+            if not isinstance(value, str) or not re.fullmatch(rf"{major}\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
+                continue
+            if best is None or package.version(value) > package.version(best):
+                best = value
+        if len(rows) < 100:
+            break
+        page += 1
+    package.require(best is not None, f"No stable {name} release in {major}.x")
+    return dict(extension=track["extension"], repository=track["repository"], package_name=name, package_version=best)
+
+
 def download(registry: Registry, pin: dict, directory: Path, public_key: Path,
-             mediawiki: str, php: str, destination: Path | None = None) -> dict:
+             mediawiki: str, php: str, destination: Path | None = None, *, track_latest: bool = False) -> dict:
+    if track_latest:
+        pin = latest_release(registry, pin)
     package.require(package.safe_name(pin["extension"]), "Unsafe pinned extension identity")
     directory.mkdir(parents=True, exist_ok=False)
     for filename in ("package.json", "package.json.minisig"):
         required_download(registry, pin, filename, directory)
     package.verify_signature(directory / "package.json", public_key)
     metadata = package.read_json(directory / "package.json")
+    if track_latest:
+        package.require(metadata["kind"] == "release", "Expected a signed release")
+        pin.update(commit=metadata["source"]["commit"], sha256=metadata["archive"]["sha256"])
     package.validate_metadata(metadata, pin, mediawiki, php)
     archive = metadata["archive"]["file"]
     for filename in (archive, f"{archive}.minisig"):
@@ -163,7 +198,10 @@ def main() -> None:
     parser.add_argument("--token-env")
     parser.add_argument("--token-header", choices=("JOB-TOKEN", "DEPLOY-TOKEN", "PRIVATE-TOKEN"), default="JOB-TOKEN")
     parser.add_argument("--directory", type=Path)
-    parser.add_argument("--pin", type=Path)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--pin", type=Path)
+    selection.add_argument("--track", type=Path, help="JSON package identity and major version for automatic updates")
+    parser.add_argument("--resolved-pin", type=Path)
     parser.add_argument("--destination", type=Path)
     parser.add_argument("--provenance", type=Path)
     parser.add_argument("--announce-release", action="store_true")
@@ -180,11 +218,17 @@ def main() -> None:
         if arguments.announce_release:
             announce_release(releases, metadata, packages=registry)
     else:
-        package.require(arguments.pin is not None and arguments.destination is not None,
-                        "Fetching requires a trusted pin and new installation destination")
+        selection_path = arguments.track or arguments.pin
+        package.require(selection_path is not None and arguments.destination is not None,
+                        "Fetching requires --track or --pin and a new installation destination")
+        if arguments.resolved_pin:
+            package.require(arguments.resolved_pin.resolve() != selection_path.resolve(), "Cannot overwrite selection")
         with tempfile.TemporaryDirectory() as temporary:
-            metadata = download(registry, package.read_json(arguments.pin), Path(temporary) / "package",
-                                arguments.public_key, arguments.mediawiki, arguments.php, arguments.destination)
+            metadata = download(registry, package.read_json(selection_path), Path(temporary) / "package",
+                                arguments.public_key, arguments.mediawiki, arguments.php, arguments.destination,
+                                track_latest=arguments.track is not None)
+        if arguments.resolved_pin:
+            package.write_json(arguments.resolved_pin, pin_from_metadata(metadata))
         if arguments.provenance:
             package.write_json(arguments.provenance, metadata)
         print(f"Installed verified {metadata['extension']} {metadata['package_version']}")
