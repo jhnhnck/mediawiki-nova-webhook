@@ -15,7 +15,7 @@ python3 -m unittest discover -s tests/packaging -p 'test_*.py' -v
 source_project="nw-${CI_PROJECT_ID}-${CI_PIPELINE_ID}-${CI_JOB_ID}-source"
 archive_project="nw-${CI_PROJECT_ID}-${CI_PIPELINE_ID}-${CI_JOB_ID}-archive"
 docker compose -p "$source_project" -f .dev/docker-compose.yml run --build --quiet-build --rm job-tests
-docker compose -p "$source_project" -f .dev/docker-compose.yml -f .dev/check-compose.yml run --build --quiet-build --rm --no-deps job-tests
+docker compose -p "$source_project" -f .dev/docker-compose.yml -f .dev/check-compose.yml run --build --rm --no-deps job-tests
 
 mediawiki_version="$(docker compose -p "$source_project" -f .dev/docker-compose.yml run --rm --no-deps --entrypoint php job-tests -r 'require "/app/mediawiki/vendor/autoload.php"; require "/app/mediawiki/includes/AutoLoader.php"; require "/app/mediawiki/includes/Defines.php"; echo MW_VERSION;')"
 php_version="$(docker compose -p "$source_project" -f .dev/docker-compose.yml run --rm --no-deps --entrypoint php job-tests -r 'echo PHP_VERSION;')"
