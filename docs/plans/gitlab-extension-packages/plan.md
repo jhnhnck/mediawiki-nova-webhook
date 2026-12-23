@@ -26,7 +26,7 @@
 
 ## distribution project decision
 
-Pipeline 10 verified a disposable signed snapshot and anonymous retrieval through the internal API on project 12. The registry accepted the duplicate metadata file with HTTP 201. Project 12 belongs to a personal namespace. Move generic package storage to a group project with duplicate protection, retaining project 12 for source and release announcements. The [setup guide](../../gitlab-package-ci.md) covers cross-project access. Group provisioning, a successful probe in the new destination and production publication remain pending.
+Pipeline 10 verified a disposable signed snapshot and anonymous retrieval through the internal API on project 12. The registry accepted the duplicate metadata file with HTTP 201. Project 12 belongs to a personal namespace. Move generic package storage to a group project with duplicate protection, retaining project 12 for source and release announcements. The [setup guide](../../gitlab-package-ci.md) covers cross-project access. The internal API confirmed that project 17 is the public group project `pkgs/mediawiki-extensions`. Its anonymous generic package listing was empty. Cross-project publication, duplicate rejection and anonymous artifact downloads still need a live probe before production publication.
 
 ## accepted risks
 

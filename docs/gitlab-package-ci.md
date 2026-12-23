@@ -12,12 +12,12 @@ Compose names include project, pipeline, and job IDs. Tests copy their input thr
 
 ## distribution project
 
-Keep NovaWebhook source, release tags, GitLab releases and the tools image in project 12. Store generic packages in a separate group project. The example path is `mediawiki/extension-packages`. Use the actual numeric project ID for both CI and wiki downloads.
+Keep NovaWebhook source, release tags, GitLab releases and the tools image in project 12. Store generic packages in [pkgs/mediawiki-extensions](https://gitlab.xffxe4.lol/pkgs/mediawiki-extensions), project 17. Use ID 17 for both CI and wiki downloads.
 
-1. Create a group and a blank project in it. For anonymous downloads, make both public and enable the project Package Registry for everyone. The tools image stays in the existing Container Registry.
+1. For anonymous downloads, keep the `pkgs` group and distribution project public and enable the project Package Registry for everyone. The tools image stays in the existing Container Registry.
 2. In the group, open Settings > Packages and registries. In Duplicate packages, disable Allow duplicates for Generic and clear exceptions that match NovaWebhook. This applies throughout the group. See [GitLab duplicate settings](https://docs.gitlab.com/user/packages/generic_packages/#disable-publishing-duplicate-package-names).
 3. In the distribution project, open Settings > CI/CD > Job token permissions. Add only `jhn/mediawiki-nova-webook` to the [job token allowlist](https://docs.gitlab.com/ci/jobs/ci_job_token/). If using [fine-grained permissions](https://docs.gitlab.com/ci/jobs/fine_grained_permissions/), grant package reads and writes (READ_PACKAGES and ADMIN_PACKAGES). The user running the job needs permission to publish in the destination.
-4. In NovaWebhook, set `NOVA_PACKAGE_PROJECT_ID` to the distribution project ID as a protected variable scoped to all environments. The runner and wiki builder need HTTPS access to the internal GitLab API. Anonymous access here means no GitLab token within the reachable network.
+4. In NovaWebhook, set `NOVA_PACKAGE_PROJECT_ID` to `17` as a protected variable scoped to all environments. The runner and wiki builder need HTTPS access to the internal GitLab API. Anonymous access here means no GitLab token within the reachable network.
 5. With publishing disabled, start a new web pipeline on protected `REL1_46`. After verification, run the optional manual `registry-probe` job. Check the job itself for success. It signs the checked snapshot with a temporary key, publishes it, attempts an identical duplicate upload and verifies an anonymous download. It has no production signing environment. Never pin this snapshot for a wiki. Use a new pipeline for another attempt because the key is discarded.
 
 ## tools and signing setup
@@ -28,7 +28,7 @@ Configure these GitLab variables and protections before enabling publication:
 
 | setting | required value |
 | --- | --- |
-| NOVA_PACKAGE_PROJECT_ID | Numeric ID of the group distribution project |
+| NOVA_PACKAGE_PROJECT_ID | `17` for `pkgs/mediawiki-extensions` |
 | NOVA_PACKAGE_API_URL | Defaults to https://gitlab.auroch-vector.ts.net/api/v4 for package operations and source release API requests |
 | NOVA_PACKAGE_TOOLS_IMAGE | Built tools image pinned as image@sha256:digest |
 | NOVA_SIGNING_KEY | Protected **file** variable containing an unencrypted minisign private key |
@@ -71,7 +71,7 @@ An anonymous public download/install uses:
 
 ```sh
 python3 build/extension-packages/registry.py fetch \
-    --api-url https://gitlab.auroch-vector.ts.net/api/v4 --project-id "$NOVA_PACKAGE_PROJECT_ID" \
+    --api-url https://gitlab.auroch-vector.ts.net/api/v4 --project-id 17 \
     --pin build/NovaWebhook.pin.json --public-key build/keys/extension-packages.pub \
     --mediawiki 1.46.3 --php 8.4.28 \
     --destination /verified/NovaWebhook --provenance /verified/NovaWebhook.package.json

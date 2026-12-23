@@ -10,7 +10,7 @@ See the [reference workflow](extension-package-workflow.md) for local build, sig
 | --- | --- | --- |
 | source repository | Canonical project URL | `https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook` |
 | Source project | Owns source commits, tags and releases | `12` |
-| Distribution project | Group project that stores generic packages | `NOVA_PACKAGE_PROJECT_ID` |
+| Distribution project | `pkgs/mediawiki-extensions` stores generic packages | `17` |
 | package name | Stable registry identifier, independent of repository slug | `novawebhook` |
 | extension name | Installed directory and MediaWiki loading identity | `NovaWebhook` |
 | extension version | Committed extension.json version | `4.0.0` |
@@ -105,7 +105,7 @@ Keep a package reference in the wiki's source or build inputs. It contains the r
 For NovaWebhook, a future versioned archive URL is:
 
 ```text
-https://gitlab.auroch-vector.ts.net/api/v4/projects/${NOVA_PACKAGE_PROJECT_ID}/packages/generic/novawebhook/4.0.0/NovaWebhook.tar.zst
+https://gitlab.auroch-vector.ts.net/api/v4/projects/17/packages/generic/novawebhook/4.0.0/NovaWebhook.tar.zst
 ```
 
 This address specifies the interface; no 4.0.0 registry package was uploaded when this document was written. Extensions sharing the distribution project use distinct package names. Each extension supplies its own package name, package version, extension root, and trust key. The source repository slug does not determine the installed extension directory.
