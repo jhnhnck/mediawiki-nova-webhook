@@ -30,7 +30,7 @@ python3 scripts/packaging/package.py sign --directory .build/package \
     --secret-key .build/test.secret --public-key .build/test.pub
 ```
 
-Output must be a new directory. Build reads the allowlist and files from the selected committed revision, ignoring working-tree files. Releases use `--kind release --ref v4.0.0` and require that existing tag to match the manifest version and packaged commit. The tool never creates tags, commits, or version bumps.
+Output must be a new directory. Build reads the allowlist and files from the selected committed revision, ignoring working-tree files. Releases use `--kind release --ref v4.0.1` and require that existing tag to match the manifest version and packaged commit. The tool never creates tags, commits, or version bumps.
 
 The wiki maintains an independently reviewed reference, for example:
 

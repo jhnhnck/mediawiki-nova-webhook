@@ -86,12 +86,13 @@ class RegistryTest(unittest.TestCase):
             registry.latest_release(self.remote, self.track())
 
     def test_track_verifies_signed_identity_and_preserves_rollback_pin(self) -> None:
-        self.fixture.metadata.update(kind="release", package_version="4.0.0")
+        version = self.fixture.metadata["extension_version"]
+        self.fixture.metadata.update(kind="release", package_version=version)
         self.fixture.metadata["source"] = dict(repository=self.track()["repository"],
-                                               commit=self.fixture.pin["commit"], ref="v4.0.0")
+                                               commit=self.fixture.pin["commit"], ref=f"v{version}")
         self.fixture.resign()
         self.publish()
-        self.remote.request = Mock(return_value=json.dumps([self.release_row("4.0.0")]))
+        self.remote.request = Mock(return_value=json.dumps([self.release_row(version)]))
         root = Path(self.fixture.temporary.name)
         targets = (self.fixture.public, "1.46.3", "8.4.28")
         result = registry.download(self.remote, self.track(), root / "latest", *targets, track_latest=True)
@@ -101,7 +102,9 @@ class RegistryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "repository"):
             registry.download(self.remote, dict(self.track(), repository="https://other.test"),
                               root / "wrong", *targets, track_latest=True)
-        self.remote.request.return_value = json.dumps([self.release_row("4.1.0"), self.release_row("4.0.0")])
+        major, minor, _ = package.version(version)
+        newer = self.release_row(f"{major}.{minor + 1}.0")
+        self.remote.request.return_value = json.dumps([newer, self.release_row(version)])
         with self.assertRaisesRegex(ValueError, "package_version"):
             registry.download(self.remote, self.track(), root / "mismatch", *targets, track_latest=True)
 
@@ -129,8 +132,9 @@ class RegistryTest(unittest.TestCase):
 
     def test_complete_release_keeps_original_provenance(self) -> None:
         metadata = self.fixture.metadata
-        metadata.update(kind="release", package_version="4.0.0")
-        metadata["source"]["ref"] = "v4.0.0"
+        version = metadata["extension_version"]
+        metadata.update(kind="release", package_version=version)
+        metadata["source"]["ref"] = f"v{version}"
         metadata["source"].pop("branch")
         self.fixture.resign()
         original = self.publish()
@@ -237,13 +241,14 @@ class RegistryTest(unittest.TestCase):
 
         client.request = request
         metadata = self.fixture.metadata
-        metadata.update(kind="release", package_version="4.0.0")
-        metadata["source"]["ref"] = "v4.0.0"
+        version = metadata["extension_version"]
+        metadata.update(kind="release", package_version=version)
+        metadata["source"]["ref"] = f"v{version}"
         registry.announce_release(client, metadata, packages=packages)
         registry.announce_release(client, metadata, packages=packages)
         self.assertEqual(1, len(writes))
         self.assertEqual(4, len(current["assets"]["links"]))
-        self.assertIn("/projects/42/packages/generic/novawebhook/4.0.0/", current["assets"]["links"][0]["url"])
+        self.assertIn(f"/projects/42/packages/generic/novawebhook/{version}/", current["assets"]["links"][0]["url"])
         current["assets"]["links"][0]["url"] = "https://other.example.test/archive"
         with self.assertRaises(ValueError):
             registry.announce_release(client, metadata, packages=packages)

@@ -13,7 +13,7 @@
 | Production Minisign key ID | `A48A22C26E4034B8` |
 | Snapshot branch | `REL1_46` |
 
-**Release status.** The manifest declares `4.0.0`. Production publication is pending. Automatic selection requires at least one signed stable release.
+**Release status.** The manifest declares `4.0.1`. Production publication is pending. Automatic selection requires at least one signed stable release.
 
 [Pipeline 12, job 40](https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook/-/jobs/40) published `snapshot-12-ge1d2e1e7739b` from project 12 to project 17. GitLab rejected a duplicate filename. The job downloaded all four files anonymously and verified both signatures, the archive digest and extraction. **This snapshot used a disposable key. Never pin it for a wiki.**
 
@@ -26,11 +26,11 @@ See the [reference workflow](extension-package-workflow.md) for local build, sig
 | source repository | Canonical project URL | `https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook` |
 | package name | Stable registry identifier, independent of repository slug | `novawebhook` |
 | extension name | Installed directory and MediaWiki loading identity | `NovaWebhook` |
-| extension version | Committed extension.json version | `4.0.0` |
-| package version | Immutable registry version identifying a release or snapshot | `4.0.0` |
+| extension version | Committed extension.json version | `4.0.1` |
+| package version | Immutable registry version identifying a release or snapshot | `4.0.1` |
 | source revision | Full Git commit ID whose source was built | Commit selected by the pipeline |
 
-A release tag is `v<extension-version>`, such as `v4.0.0`. The tag must match the committed manifest. Publishing must preserve the version and commit selected by the tag. Snapshots use `snapshot-<pipeline-id>-g<first-12-commit-hex-digits>` and retain the extension version in extension.json. Snapshot metadata records the source branch.
+A release tag is `v<extension-version>`, such as `v4.0.1`. The tag must match the committed manifest. Publishing must preserve the version and commit selected by the tag. Snapshots use `snapshot-<pipeline-id>-g<first-12-commit-hex-digits>` and retain the extension version in extension.json. Snapshot metadata records the source branch.
 
 ### automatic minor and patch updates
 
@@ -63,14 +63,14 @@ This is a shape example. Replace the example commit, digest, and pipeline ID wit
 {
   "contract_version": 1,
   "extension": "NovaWebhook",
-  "extension_version": "4.0.0",
+  "extension_version": "4.0.1",
   "package_name": "novawebhook",
-  "package_version": "4.0.0",
+  "package_version": "4.0.1",
   "kind": "release",
   "source": {
     "repository": "https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook",
     "commit": "0123456789abcdef0123456789abcdef01234567",
-    "ref": "v4.0.0"
+    "ref": "v4.0.1"
   },
   "requirements": {
     "mediawiki": ">= 1.46.0",
@@ -130,7 +130,7 @@ Configure the registry endpoint, distribution project, package and extension nam
 For NovaWebhook, a future versioned archive URL is:
 
 ```text
-https://gitlab.auroch-vector.ts.net/api/v4/projects/17/packages/generic/novawebhook/4.0.0/NovaWebhook.tar.zst
+https://gitlab.auroch-vector.ts.net/api/v4/projects/17/packages/generic/novawebhook/4.0.1/NovaWebhook.tar.zst
 ```
 
 Use the independently provisioned full Minisign public key corresponding to `A48A22C26E4034B8`. The key ID alone cannot verify a signature. Keep `source.repository` set to the canonical source URL in project 12 even though downloads use project 17. Each extension sharing the registry needs its own package name, install root and trust configuration.

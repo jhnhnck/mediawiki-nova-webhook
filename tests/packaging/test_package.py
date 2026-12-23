@@ -209,7 +209,7 @@ class PackageTest(unittest.TestCase):
                 self.verify()
 
     def test_manifest_mismatch(self) -> None:
-        manifest = json.dumps(dict(name="Other", version="4.0.0", requires={"MediaWiki": ">= 1.46.0"})).encode()
+        manifest = json.dumps(dict(name="Other", version=self.metadata["extension_version"], requires={"MediaWiki": ">= 1.46.0"})).encode()
         member = tarfile.TarInfo("NovaWebhook/extension.json")
         member.size = len(manifest)
         self.replace_archive([(member, manifest)])
@@ -225,18 +225,20 @@ class PackageTest(unittest.TestCase):
     def test_release_tag_must_match_and_point_to_commit(self) -> None:
         with self.assertRaises(ValueError):
             self.build(Path(self.temporary.name) / "invalid", kind="release", ref="v9.0.0")
-        self.git("tag", "v4.0.0", self.commit)
+        version = self.metadata["extension_version"]
+        tag = f"v{version}"
+        self.git("tag", tag, self.commit)
         output = Path(self.temporary.name) / "release"
-        self.build(output, kind="release", ref="v4.0.0")
-        self.assertEqual("4.0.0", package.read_json(output / "package.json")["package_version"])
+        self.build(output, kind="release", ref=tag)
+        self.assertEqual(version, package.read_json(output / "package.json")["package_version"])
         self.git("-c", "user.name=Package Test", "-c", "user.email=package@example.test", "commit", "--allow-empty", "-qm", "other commit")
-        self.git("tag", "-f", "v4.0.0", "HEAD")
+        self.git("tag", "-f", tag, "HEAD")
         with self.assertRaises(ValueError):
-            self.build(Path(self.temporary.name) / "wrong-tag-commit", kind="release", ref="v4.0.0")
+            self.build(Path(self.temporary.name) / "wrong-tag-commit", kind="release", ref=tag)
         self.git("-c", "user.name=Package Test", "-c", "user.email=package@example.test", "commit", "--allow-empty", "-qm", "later")
-        self.git("tag", "-f", "v4.0.0", "HEAD")
+        self.git("tag", "-f", tag, "HEAD")
         with self.assertRaisesRegex(ValueError, "does not point"):
-            self.build(Path(self.temporary.name) / "wrong-tag-commit", kind="release", ref="v4.0.0")
+            self.build(Path(self.temporary.name) / "wrong-tag-commit", kind="release", ref=tag)
 
     def test_snapshot_is_distinct_from_extension_version(self) -> None:
         self.assertNotEqual(self.metadata["extension_version"], self.metadata["package_version"])
@@ -250,7 +252,7 @@ class PackageTest(unittest.TestCase):
         self.metadata["archive"]["file"] = "ExampleExtension.tar.zst"
         self.metadata["archive"]["root"] = "ExampleExtension/"
         self.pin.update(extension="ExampleExtension", package_name="example-extension")
-        manifest = json.dumps(dict(name="ExampleExtension", version="4.0.0", requires={
+        manifest = json.dumps(dict(name="ExampleExtension", version=self.metadata["extension_version"], requires={
             "MediaWiki": ">= 1.46.0", "platform": {"php": ">=8.3.0"}})).encode()
         member = tarfile.TarInfo("ExampleExtension/extension.json")
         member.size = len(manifest)

@@ -10,7 +10,7 @@ Existing NovaDiscord installations should follow the [migration guide](docs/migr
 - An HTTPS receiver URL; Discord messages require a [Discord webhook URL](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks)
 - APCu when enabling private exception notifications, for fingerprint rate limiting
 
-Use `REL1_46` for NovaWebhook 4.0.0. `REL1_44` retains the NovaDiscord baseline for older installations. Development and integration verification use PHP 8.4 with MediaWiki REL1_46.
+Use `REL1_46` for NovaWebhook 4.0.1. `REL1_44` retains the NovaDiscord baseline for older installations. Development and integration verification use PHP 8.4 with MediaWiki REL1_46.
 
 The [MediaWiki extension package contract](docs/mediawiki-extension-package-contract.md) describes GitLab publishers and wiki build consumers. The [CI setup guide](docs/gitlab-package-ci.md) covers signing, publication, and adoption. Publishing defaults to disabled pending the [migration plan's](docs/plans/gitlab-extension-packages/plan.md) live checks; the local publisher remains active until consumer cutover.
 
