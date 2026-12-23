@@ -2,6 +2,7 @@
 """One-off registry test against the REL1_46 commit verified by pipeline 8."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -12,7 +13,8 @@ import package
 import registry
 
 SOURCE = "dfbce9acca980e882cd4f3090cd03f0b0f5bddf0"
-API = "https://gitlab.xffxe4.lol/api/v4"
+CI_API = "https://gitlab.xffxe4.lol/api/v4"
+API = "https://gitlab.auroch-vector.ts.net/api/v4"
 
 
 def probe(root, writer, reader):
@@ -53,10 +55,13 @@ def probe(root, writer, reader):
 
 
 if __name__ == "__main__":
-    package.require(os.environ["CI_API_V4_URL"] == API and os.environ["CI_PROJECT_ID"] == "12",
+    package.require(os.environ["CI_API_V4_URL"] == CI_API and os.environ["CI_PROJECT_ID"] == "12",
                     "Unexpected registry")
-    package.require(package.run("git", "rev-parse", "HEAD^").decode().strip() == SOURCE,
-                    "Expected the verified parent commit")
+    package.require(package.run("git", "merge-base", "HEAD", SOURCE).decode().strip() == SOURCE,
+                    "Expected the verified source commit in branch history")
+    reader = registry.Registry(API, "12")
+    project = json.loads(reader.request("GET", "") or b"{}")
+    package.require(project.get("id") == 12 and project.get("path_with_namespace") == "jhn/mediawiki-nova-webook",
+                    "Unexpected internal GitLab project")
     with tempfile.TemporaryDirectory() as directory:
-        probe(Path(directory), registry.Registry(API, "12", os.environ["CI_JOB_TOKEN"]),
-              registry.Registry(API, "12"))
+        probe(Path(directory), registry.Registry(API, "12", os.environ["CI_JOB_TOKEN"]), reader)
