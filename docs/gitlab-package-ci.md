@@ -31,7 +31,7 @@ Configure these GitLab variables and protections before enabling publication:
 | NOVA_PACKAGE_PROJECT_ID | `17` for `pkgs/mediawiki-extensions` |
 | NOVA_PACKAGE_API_URL | Defaults to https://gitlab.auroch-vector.ts.net/api/v4 for package operations and source release API requests |
 | NOVA_PACKAGE_TOOLS_IMAGE | Built tools image pinned as image@sha256:digest |
-| NOVA_SIGNING_KEY | Protected **file** variable containing an unencrypted minisign private key |
+| NOVA_SIGNING_KEY_B64 | Protected, masked **variable** with expansion disabled. Encode the entire unencrypted CI key file as one Base64 line |
 | NOVA_SIGNING_PUBLIC_KEY | Protected **file** variable containing the corresponding public key |
 | Signing variable environment scope | package-publish; verify jobs have no such environment |
 | NOVA_PUBLISH_ENABLED | false until the registry/key probes pass; true enables manual publish jobs |
@@ -42,11 +42,19 @@ The key's public half must also reach consumers through their independently revi
 
 The publish job is manual, accepts only push pipelines on the nominated protected refs, and uses the package-publish environment with action prepare. It does not deploy a wiki. Keep signing variables environment-scoped, protected, and unavailable to merge request jobs. It requires a prior successful verify job and checked metadata matching its exact commit, pipeline, kind, and ref. One resource group serializes publication. A release tag must be v<committed extension version>; neither scripts nor jobs create source commits or tags.
 
-## signing failures
+## masked signing key
 
-If `minisign -S -W` exits with status 2, check the protected `NOVA_SIGNING_KEY` file variable in the source project. Its value must contain the complete unencrypted CI key file with the original comment on line one and the key on line two. Preserve the actual line break. Supplying only the payload or base64-encoding the entire file can produce this error. Check that `NOVA_SIGNING_PUBLIC_KEY` contains the matching public key file. Keep both scoped to `package-publish` and disable variable expansion. Never print key contents in the job log.
+On a trusted workstation, encode the complete CI key file, including its comment and original line break. On Wayland with `wl-copy` installed, copy the value directly to the clipboard.
 
-Signing and local verification run before upload. After correcting the variables, retry the failed `publish` job while the checked artifacts are available. Keep the release tag unchanged.
+```sh
+base64 < "$HOME/.minisign/minisign-ci.key" | tr -d '\r\n' | wl-copy
+```
+
+Paste into `NOVA_SIGNING_KEY_B64` in the source project. Choose type Variable, masked visibility, protected access, scope `package-publish` and disable expansion. Clear the clipboard after pasting. Base64 is reversible. Treat the encoded value as a private key and keep both forms out of logs and artifacts. Leave `NOVA_SIGNING_PUBLIC_KEY` as a file variable with the complete matching public key.
+
+The publisher decodes the value into a private temporary file and removes it after signing, before upload. If the variable is absent, the publisher accepts the older `NOVA_SIGNING_KEY` file variable containing the original two lines. An empty or malformed Base64 variable stops publication even when the legacy variable exists.
+
+A retry uses the original commit's scripts. The original `v4.0.0` tag requires the legacy file variable. Use a new protected push containing `ci_sign.py` to test masked signing. Signing and local verification run before any upload.
 
 ## registry proof and recovery
 

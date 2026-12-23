@@ -5,8 +5,6 @@ set -eu
 test "${NOVA_PUBLISH_ENABLED:-false}" = true
 test "${CI_COMMIT_REF_PROTECTED:-false}" = true
 test "${CI_PIPELINE_SOURCE:-}" = push
-test -n "${NOVA_SIGNING_KEY:-}"
-test -f "$NOVA_SIGNING_KEY"
 test -n "${NOVA_SIGNING_PUBLIC_KEY:-}"
 test -f "$NOVA_SIGNING_PUBLIC_KEY"
 test -n "${CI_JOB_TOKEN:-}"
@@ -39,8 +37,8 @@ else:
                     and metadata['source']['ref'] == 'REL1_46', 'Checked snapshot ref differs')
 PY
 
-python3 scripts/packaging/package.py sign --directory .build/checked \
-    --secret-key "$NOVA_SIGNING_KEY" --public-key "$NOVA_SIGNING_PUBLIC_KEY"
+python3 scripts/packaging/ci_sign.py
+unset NOVA_SIGNING_KEY_B64 NOVA_SIGNING_KEY
 
 set -- python3 scripts/packaging/registry.py publish --directory .build/checked \
     --api-url "$NOVA_PACKAGE_API_URL" --project-id "$NOVA_PACKAGE_PROJECT_ID" --token-env CI_JOB_TOKEN \

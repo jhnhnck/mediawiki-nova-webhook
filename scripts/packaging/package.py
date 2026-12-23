@@ -138,7 +138,7 @@ def sign(directory: Path, secret_key: Path, public_key: Path) -> None:
             # keep raw key parser output out of job logs
             diagnostic = (error.stderr or b"").lower()
             if b"secret key" in diagnostic or b"base64" in diagnostic or b"password" in diagnostic:
-                raise ValueError("Minisign could not load the signing key. Check NOVA_SIGNING_KEY for the complete "
+                raise ValueError("Minisign could not load the signing key. Check NOVA_SIGNING_KEY_B64 or NOVA_SIGNING_KEY for the complete "
                                  "unencrypted two-line secret key file, including the comment line.") from None
             raise ValueError(f"Minisign signing failed for {name} (exit {error.returncode}). "
                              "Check the noninteractive key and output directory permissions.") from None

@@ -2,13 +2,16 @@
 """test_package | package contract integration and rejection cases."""
 
 import argparse
+import base64
 import copy
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -141,6 +144,33 @@ class PackageTest(unittest.TestCase):
         package.run("minisign", "-G", "-W", "-p", str(public), "-s", str(public.with_suffix(".secret")))
         with self.assertRaises(subprocess.CalledProcessError):
             self.verify(public_key=public)
+
+    def test_ci_signing_inputs(self) -> None:
+        root = Path(self.temporary.name)
+        checked = root / ".build/checked"
+        checked.parent.mkdir()
+        encoded = base64.b64encode(self.secret.read_bytes()).decode("ascii")
+        for variables, success in [
+            ({"NOVA_SIGNING_KEY": str(self.secret)}, True),
+            ({"NOVA_SIGNING_KEY_B64": encoded, "NOVA_SIGNING_KEY": "unused"}, True),
+            ({"NOVA_SIGNING_KEY_B64": "invalid!secret", "NOVA_SIGNING_KEY": str(self.secret)}, False),
+            ({"NOVA_SIGNING_KEY_B64": ""}, False),
+            ({}, False),
+        ]:
+            with self.subTest(inputs=list(variables), success=success):
+                shutil.copytree(self.directory, checked, dirs_exist_ok=True)
+                for signature in checked.glob("*.minisig"):
+                    signature.unlink()
+                result = subprocess.run([sys.executable, str(ROOT / "scripts/packaging/ci_sign.py")],
+                                        cwd=root, capture_output=True, text=True,
+                                        env=dict(variables, PATH=os.environ["PATH"], NOVA_SIGNING_PUBLIC_KEY=str(self.public)))
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                for value in (encoded, "invalid!secret", self.secret.read_text().splitlines()[1]):
+                    self.assertFalse(value in result.stdout + result.stderr)
+                if success:
+                    self.verify(directory=checked)
+                else:
+                    self.assertFalse(list(checked.glob("*.minisig")))
 
     def test_signing_rejects_incomplete_secret_without_logging_contents(self) -> None:
         incomplete = self.directory / "incomplete.key"
