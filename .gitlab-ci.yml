@@ -14,6 +14,7 @@ variables:
   GIT_DEPTH: "0"
   DOCKER_HOST: tcp://docker:2375
   DOCKER_TLS_CERTDIR: ""
+  NOVA_PACKAGE_API_URL: "https://gitlab.auroch-vector.ts.net/api/v4"
   NOVA_PUBLISH_ENABLED: "false"
   NOVA_PACKAGE_TOOLS_IMAGE: docker:29-cli@sha256:34507eb5069d8be82c95dd3b6987d4250fd5fee49b82e2509b7d7a7030740d6d
 
@@ -44,8 +45,9 @@ verify:
       - .build/checked/
       - .build/tool-versions.txt
 
-publish:
+.package-job:
   stage: publish
+  tags: [docker]
   needs:
     - job: verify
       artifacts: true
@@ -54,10 +56,22 @@ publish:
     - python3 --version
     - minisign -v
     - zstd --version
+  resource_group: extension-package-publication
+
+registry-probe:
+  extends: .package-job
+  script:
+    - python3 scripts/packaging/registry_probe.py
+  rules:
+    - if: '$NOVA_PUBLISH_ENABLED == "false" && $NOVA_PACKAGE_PROJECT_ID && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "REL1_46"'
+      when: manual
+      allow_failure: true
+
+publish:
+  extends: .package-job
   environment:
     name: package-publish
     action: prepare
-  resource_group: extension-package-publication
   script:
     - sh scripts/packaging/ci_publish.sh
   rules:

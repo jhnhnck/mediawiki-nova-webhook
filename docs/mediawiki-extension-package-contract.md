@@ -9,7 +9,8 @@ See the [reference workflow](extension-package-workflow.md) for local build, sig
 | identity | meaning | NovaWebhook example |
 | --- | --- | --- |
 | source repository | Canonical project URL | `https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook` |
-| GitLab project | Numeric ID used in API URLs | `12` |
+| Source project | Owns source commits, tags and releases | `12` |
+| Distribution project | Group project that stores generic packages | `NOVA_PACKAGE_PROJECT_ID` |
 | package name | Stable registry identifier, independent of repository slug | `novawebhook` |
 | extension name | Installed directory and MediaWiki loading identity | `NovaWebhook` |
 | extension version | Committed extension.json version | `4.0.0` |
@@ -85,7 +86,7 @@ The metadata signature binds the source, intended compatibility, and archive dig
 CI authentication and storage use GitLab's documented [Generic Package Registry interface](https://docs.gitlab.com/user/packages/generic_packages/). Publishing jobs use CI_JOB_TOKEN; private external downloads use a deploy token scoped to read_package_registry. A public project's anonymous package-read behavior still needs an actual file download test. Publication uses this endpoint, with the file supplied as the request body:
 
 ```text
-PUT ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/${PACKAGE_NAME}/${PACKAGE_VERSION}/${FILE_NAME}
+PUT ${NOVA_PACKAGE_API_URL}/projects/${NOVA_PACKAGE_PROJECT_ID}/packages/generic/${PACKAGE_NAME}/${PACKAGE_VERSION}/${FILE_NAME}
 JOB-TOKEN: ${CI_JOB_TOKEN}
 ```
 
@@ -104,10 +105,10 @@ Keep a package reference in the wiki's source or build inputs. It contains the r
 For NovaWebhook, a future versioned archive URL is:
 
 ```text
-https://gitlab.xffxe4.lol/api/v4/projects/12/packages/generic/novawebhook/4.0.0/NovaWebhook.tar.zst
+https://gitlab.auroch-vector.ts.net/api/v4/projects/${NOVA_PACKAGE_PROJECT_ID}/packages/generic/novawebhook/4.0.0/NovaWebhook.tar.zst
 ```
 
-This address specifies the interface; no 4.0.0 registry package was uploaded when this document was written. A different extension substitutes its own project ID, package name, package version, extension root, and trust key. The source repository slug does not determine the installed extension directory.
+This address specifies the interface; no 4.0.0 registry package was uploaded when this document was written. Extensions sharing the distribution project use distinct package names. Each extension supplies its own package name, package version, extension root, and trust key. The source repository slug does not determine the installed extension directory.
 
 The build performs these steps in order:
 

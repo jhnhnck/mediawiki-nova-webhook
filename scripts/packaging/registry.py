@@ -26,7 +26,7 @@ class Registry:
         package.require(parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username
                         and not parsed.password and not parsed.query and not parsed.fragment,
                         "Expected an HTTPS API URL without embedded credentials, query, or fragment")
-        package.require(project_id.isdigit(), "Expected numeric GitLab project ID")
+        package.require(project_id.isascii() and project_id.isdigit() and not project_id.startswith("0"), "Expected numeric GitLab project ID")
         package.require(token_header in ("JOB-TOKEN", "DEPLOY-TOKEN", "PRIVATE-TOKEN"), "Unsupported token header")
         self.base = f"{api_url.rstrip('/')}/projects/{project_id}"
         self.headers = {token_header: token} if token else {}
@@ -128,13 +128,14 @@ def publish(registry: Registry, directory: Path, public_key: Path, mediawiki: st
         return verified
 
 
-def announce_release(registry: Registry, metadata: dict) -> None:
+def announce_release(registry: Registry, metadata: dict, *, packages: Registry | None = None) -> None:
     package.require(metadata["kind"] == "release", "Only release packages get release links")
     tag = metadata["source"]["ref"]
     release_path = f"releases/{quote(tag, safe='')}"
     archive = metadata["archive"]["file"]
     pin = pin_from_metadata(metadata)
-    links = [{"name": filename, "url": f"{registry.base}/{registry.path(pin, filename)}"}
+    packages = packages or registry
+    links = [{"name": filename, "url": f"{packages.base}/{packages.path(pin, filename)}"}
              for filename in (archive, f"{archive}.minisig", "package.json", "package.json.minisig")]
     existing = registry.request("GET", release_path)
     if existing is None:
@@ -166,15 +167,18 @@ def main() -> None:
     parser.add_argument("--destination", type=Path)
     parser.add_argument("--provenance", type=Path)
     parser.add_argument("--announce-release", action="store_true")
+    parser.add_argument("--release-project-id")
     arguments = parser.parse_args()
     token = os.environ[arguments.token_env] if arguments.token_env else None
     package.require(not arguments.token_env or bool(token), "The selected token environment variable is empty")
     registry = Registry(arguments.api_url, arguments.project_id, token, arguments.token_header)
     if arguments.command == "publish":
         package.require(arguments.directory is not None and token is not None, "Publishing requires a directory and token")
+        releases = Registry(arguments.api_url, arguments.release_project_id or arguments.project_id,
+                            token, arguments.token_header)
         metadata = publish(registry, arguments.directory, arguments.public_key, arguments.mediawiki, arguments.php)
         if arguments.announce_release:
-            announce_release(registry, metadata)
+            announce_release(releases, metadata, packages=registry)
     else:
         package.require(arguments.pin is not None and arguments.destination is not None,
                         "Fetching requires a trusted pin and new installation destination")

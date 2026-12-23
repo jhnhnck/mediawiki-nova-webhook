@@ -24,9 +24,13 @@
 - Existing wiki consumers still use the old download service and NovaDiscord paths. Changes to that repository and its build require separately scoped work; evidence of actual cutover gates retirement
 - Immutable releases and unique snapshots are planning assumptions, not a claim of user confirmation of every naming detail. Wiki dev/prod mode remains independent of package selection
 
+## distribution project decision
+
+Pipeline 10 verified a disposable signed snapshot and anonymous retrieval through the internal API on project 12. The registry accepted the duplicate metadata file with HTTP 201. Project 12 belongs to a personal namespace. Move generic package storage to a group project with duplicate protection, retaining project 12 for source and release announcements. The [setup guide](../../gitlab-package-ci.md) covers cross-project access. Group provisioning, a successful probe in the new destination and production publication remain pending.
+
 ## accepted risks
 
-The public project and empty package listing have been observed, but actual registry file reads, duplicate rejection, cross-project authentication, and signing in CI have not. Phase 0 proves local production and consumption with disposable keys; phase 1 starts with the smallest authorized registry round trip before release publication. Four-file uploads are not atomic, so signed metadata is uploaded last and consumers reject incomplete sets. Keep the old publisher and rollback packages until phase 2 supplies real consumer evidence. Detailed probes are in [pre-mortem.md](pre-mortem.md).
+Cross-project authentication and duplicate rejection still require live verification. Phase 0 proves local production and consumption with disposable keys; phase 1 starts with the smallest authorized registry round trip before release publication. Four-file uploads are not atomic, so signed metadata is uploaded last and consumers reject incomplete sets. Keep the old publisher and rollback packages until phase 2 supplies real consumer evidence. Detailed probes are in [pre-mortem.md](pre-mortem.md).
 
 ---
 

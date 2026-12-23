@@ -10,6 +10,16 @@ The verify job runs package tests, source integration tests, Composer checks/Pha
 
 Compose names include project, pipeline, and job IDs. Tests copy their input through Docker build contexts, so the daemon does not need host bind access to the runner's checkout. after_script removes only those named projects. Core and Composer installation still follow the existing development fixture; the logs record the actual core/PHP versions, and the verifier uses them rather than assuming a moving branch version.
 
+## distribution project
+
+Keep NovaWebhook source, release tags, GitLab releases and the tools image in project 12. Store generic packages in a separate group project. The example path is `mediawiki/extension-packages`. Use the actual numeric project ID for both CI and wiki downloads.
+
+1. Create a group and a blank project in it. For anonymous downloads, make both public and enable the project Package Registry for everyone. The tools image stays in the existing Container Registry.
+2. In the group, open Settings > Packages and registries. In Duplicate packages, disable Allow duplicates for Generic and clear exceptions that match NovaWebhook. This applies throughout the group. See [GitLab duplicate settings](https://docs.gitlab.com/user/packages/generic_packages/#disable-publishing-duplicate-package-names).
+3. In the distribution project, open Settings > CI/CD > Job token permissions. Add only `jhn/mediawiki-nova-webook` to the [job token allowlist](https://docs.gitlab.com/ci/jobs/ci_job_token/). If using [fine-grained permissions](https://docs.gitlab.com/ci/jobs/fine_grained_permissions/), grant package reads and writes (READ_PACKAGES and ADMIN_PACKAGES). The user running the job needs permission to publish in the destination.
+4. In NovaWebhook, set `NOVA_PACKAGE_PROJECT_ID` to the distribution project ID as a protected variable scoped to all environments. The runner and wiki builder need HTTPS access to the internal GitLab API. Anonymous access here means no GitLab token within the reachable network.
+5. With publishing disabled, start a new web pipeline on protected `REL1_46`. After verification, run the optional manual `registry-probe` job. Check the job itself for success. It signs the checked snapshot with a temporary key, publishes it, attempts an identical duplicate upload and verifies an anonymous download. It has no production signing environment. Never pin this snapshot for a wiki. Use a new pipeline for another attempt because the key is discarded.
+
 ## tools and signing setup
 
 Build .dev/package-tools.Dockerfile, store the resulting image in your chosen image registry, and set NOVA_PACKAGE_TOOLS_IMAGE to its immutable image digest. Use that same digest for verification and publication. This image contains Python, Git, zstd, minisign, Docker CLI, and Compose. Archive construction has no third-party Python dependencies. The default Docker CLI image can bootstrap tools for check-only pipelines, but the publisher refuses that bootstrap image. Record tool versions with each build; retain the tool image for reproducibility. Building or pushing the tools image is a separate operator action from this local implementation.
@@ -18,6 +28,8 @@ Configure these GitLab variables and protections before enabling publication:
 
 | setting | required value |
 | --- | --- |
+| NOVA_PACKAGE_PROJECT_ID | Numeric ID of the group distribution project |
+| NOVA_PACKAGE_API_URL | Defaults to https://gitlab.auroch-vector.ts.net/api/v4 for package operations and source release API requests |
 | NOVA_PACKAGE_TOOLS_IMAGE | Built tools image pinned as image@sha256:digest |
 | NOVA_SIGNING_KEY | Protected **file** variable containing an unencrypted minisign private key |
 | NOVA_SIGNING_PUBLIC_KEY | Protected **file** variable containing the corresponding public key |
@@ -32,7 +44,7 @@ The publish job is manual, accepts only push pipelines on the nominated protecte
 
 ## registry proof and recovery
 
-Before production publication, authorize a disposable snapshot version on project 12 and prove actual upload/download, snapshot naming, duplicate rejection, and anonymous reads or the intended private read-token flow. Use a temporary test key and unreferenced version for the probe, keeping production signing variables disabled. Run the package and registry regression tests against the chosen tools image first. The local in-memory registry tests do not establish actual GitLab behavior.
+Before production publication, authorize a disposable snapshot version on the distribution project and prove actual upload/download, snapshot naming, duplicate rejection, and anonymous reads or the intended private read-token flow. Use a temporary test key and unreferenced version for the probe, keeping production signing variables disabled. Run the package and registry regression tests against the chosen tools image first. The local in-memory registry tests do not establish actual GitLab behavior.
 
 The publisher uses CI_JOB_TOKEN and the [Generic Package Registry endpoints](https://docs.gitlab.com/user/packages/generic_packages/). It uploads archive, archive signature, metadata signature, then package.json as the completion marker; it downloads and verifies the completed package before creating release links. Snapshots get no release announcement. Four-file publication is not an atomic server transaction.
 
@@ -59,7 +71,7 @@ An anonymous public download/install uses:
 
 ```sh
 python3 build/extension-packages/registry.py fetch \
-    --api-url https://gitlab.xffxe4.lol/api/v4 --project-id 12 \
+    --api-url https://gitlab.auroch-vector.ts.net/api/v4 --project-id "$NOVA_PACKAGE_PROJECT_ID" \
     --pin build/NovaWebhook.pin.json --public-key build/keys/extension-packages.pub \
     --mediawiki 1.46.3 --php 8.4.28 \
     --destination /verified/NovaWebhook --provenance /verified/NovaWebhook.package.json

@@ -3,6 +3,9 @@
 
 import importlib.util
 import json
+import io
+import os
+from unittest.mock import patch
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +19,10 @@ sys.modules["package"] = package
 SPEC = importlib.util.spec_from_file_location("extension_registry", test_package.ROOT / "scripts/packaging/registry.py")
 registry = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(registry)
+sys.modules["registry"] = registry
+PROBE = importlib.util.spec_from_file_location("registry_probe", test_package.ROOT / "scripts/packaging/registry_probe.py")
+probe = importlib.util.module_from_spec(PROBE)
+PROBE.loader.exec_module(probe)
 
 
 class MemoryRegistry:
@@ -133,6 +140,33 @@ class RegistryTest(unittest.TestCase):
             client.get(self.fixture.pin, "package.json")
         self.assertNotIn("secret-token", str(caught.exception))
 
+    def test_disposable_probe_checks_anonymous_download(self) -> None:
+        directory = self.fixture.directory
+        for signature in directory.glob("*.minisig"):
+            signature.unlink()
+        (directory / "mediawiki-version.txt").write_text("1.46.3")
+        (directory / "php-version.txt").write_text("8.4.28")
+        reader = MemoryRegistry()
+        reader.files = self.remote.files
+        with patch.dict(os.environ, CI_PIPELINE_ID="123", CI_COMMIT_SHA=self.fixture.metadata["source"]["commit"]), \
+                patch.object(probe, "check_duplicate") as duplicate, patch.object(reader, "get", wraps=reader.get) as get:
+            probe.probe(directory, self.remote, reader)
+            duplicate.assert_called_once_with(self.remote, self.fixture.pin, self.remote.files["package.json"])
+            self.assertEqual(4, get.call_count)
+
+    def test_duplicate_requires_explicit_rejection(self) -> None:
+        client = registry.Registry("https://gitlab.example.test/api/v4", "42", "test-token")
+        with patch.object(client.opener, "open") as request:
+            request.return_value.__enter__.return_value.status = 201
+            with self.assertRaisesRegex(ValueError, "Duplicate accepted"):
+                probe.check_duplicate(client, self.fixture.pin, b"same")
+            for code, message in [(403, b"duplicate"), (400, b"bad request")]:
+                request.side_effect = HTTPError(client.base, code, "", {}, io.BytesIO(message))
+                with self.assertRaisesRegex(ValueError, "not confirmed"):
+                    probe.check_duplicate(client, self.fixture.pin, b"same")
+            request.side_effect = HTTPError(client.base, 400, "", {}, io.BytesIO(b"Duplicate file"))
+            probe.check_duplicate(client, self.fixture.pin, b"same")
+
     def test_redirects_are_refused(self) -> None:
         self.assertIsNone(registry.NoRedirect().redirect_request(None, None, 302, "redirect", {}, "https://other.test"))
 
@@ -145,6 +179,7 @@ class RegistryTest(unittest.TestCase):
 
     def test_release_announcement_is_idempotent_and_preserves_conflicting_links(self) -> None:
         client = registry.Registry("https://gitlab.example.test/api/v4", "12", "test-token")
+        packages = registry.Registry("https://gitlab.example.test/api/v4", "42", "test-token")
         current = None
         writes = []
 
@@ -160,14 +195,14 @@ class RegistryTest(unittest.TestCase):
         metadata = self.fixture.metadata
         metadata.update(kind="release", package_version="4.0.0")
         metadata["source"]["ref"] = "v4.0.0"
-        registry.announce_release(client, metadata)
-        registry.announce_release(client, metadata)
+        registry.announce_release(client, metadata, packages=packages)
+        registry.announce_release(client, metadata, packages=packages)
         self.assertEqual(1, len(writes))
         self.assertEqual(4, len(current["assets"]["links"]))
-        self.assertIn("/packages/generic/novawebhook/4.0.0/", current["assets"]["links"][0]["url"])
+        self.assertIn("/projects/42/packages/generic/novawebhook/4.0.0/", current["assets"]["links"][0]["url"])
         current["assets"]["links"][0]["url"] = "https://other.example.test/archive"
         with self.assertRaises(ValueError):
-            registry.announce_release(client, metadata)
+            registry.announce_release(client, metadata, packages=packages)
         self.assertEqual(1, len(writes))
 
     def test_snapshots_cannot_create_release_announcements(self) -> None:
