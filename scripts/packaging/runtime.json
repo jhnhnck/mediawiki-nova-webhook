@@ -1,0 +1,7 @@
+{
+    "extension": "NovaWebhook",
+    "package_name": "novawebhook",
+    "repository": "https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook",
+    "snapshot_branch": "REL1_46",
+    "paths": ["LICENSE", "composer.json", "extension.json", "ServiceWiring.php", "includes/", "i18n/"]
+}

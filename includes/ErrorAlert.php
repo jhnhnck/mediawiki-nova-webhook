@@ -1,14 +1,14 @@
 <?php
 /**
- * NovaDiscord - Exception Alerting
+ * NovaWebhook - Exception Alerting
  * This file is licensed under the MIT License; See LICENSE for full text.
  */
 
-namespace MediaWiki\Extension\NovaDiscord;
+namespace MediaWiki\Extension\NovaWebhook;
 
 use MediaWiki\Exception\ErrorPageError;
+use MediaWiki\Exception\Hook\LogExceptionHook;
 use MediaWiki\Exception\HttpError;
-use MediaWiki\Hook\LogExceptionHook;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWiki\Logger\Spi as LoggerSpi;
 use MediaWiki\Revision\RevisionLookup;
@@ -16,17 +16,18 @@ use MediaWiki\Title\TitleFactory;
 use MediaWiki\Utils\UrlUtils;
 use Psr\Log\NullLogger;
 
-class ErrorAlert extends DiscordAlert implements LogExceptionHook {
+class ErrorAlert extends WebhookAlert implements LogExceptionHook {
     public function __construct(HttpRequestFactory $httpFactory,
                                 RevisionLookup $revLookup,
                                 TitleFactory $titleFactory,
                                 UrlUtils $urlUtils,
-                                NovaDiscordConfig $novaConfig) {
+                                NovaWebhookConfig $novaConfig) {
         // Use a NullLogger rather than injecting LoggerFactory: this hook fires during
         // exception handling, potentially before services are fully initialized or when
         // the original exception is itself a service-container failure. Requesting
         // LoggerFactory here would cause a cascading fatal error in those cases.
         $nullSpi = new class implements LoggerSpi {
+            /** @inheritDoc */
             public function getLogger( $channel ) {
                 return new NullLogger();
             }
@@ -34,10 +35,7 @@ class ErrorAlert extends DiscordAlert implements LogExceptionHook {
         parent::__construct($httpFactory, $revLookup, $titleFactory, $urlUtils, $novaConfig, $nullSpi);
     }
 
-    /**
-     * Called when an exception is logged
-     * @see https://www.mediawiki.org/wiki/Manual:Hooks/LogException
-     */
+    /** @inheritDoc */
     public function onLogException($e, $suppressed): void {
         $this->logger->debug('Completing hook LogException with ' . get_class($e));
 
@@ -81,7 +79,7 @@ class ErrorAlert extends DiscordAlert implements LogExceptionHook {
         }
 
         // rate-limit per exception fingerprint via apcu; skip if apcu not available (e.g. cli)
-        $fingerprint = 'nova_discord_exc_' . md5(get_class($e) . $e->getMessage());
+        $fingerprint = 'nova_webhook_exc_' . md5(get_class($e) . $e->getMessage());
         if (function_exists('apcu_enabled') && apcu_enabled()) {
             if (apcu_exists($fingerprint)) {
                 return;
@@ -94,11 +92,13 @@ class ErrorAlert extends DiscordAlert implements LogExceptionHook {
         $uri = $_SERVER['REQUEST_URI'] ?? '';
         $context = $uri ? "{$method} {$uri}" : $method;
 
-        $msg = '[' . get_class($e) . '] ' . $this->truncateString(
+        $detail = $this->truncateString(
             $e->getMessage() . ' - ' . $file . ' (' . $context . ')',
             $this->novaConfig->getMaxChars()
         );
 
-        $this->sendAlert('LogException', $msg, time());
+        $this->sendEvent(new WebhookEvent(
+            'LogException', time(), null, null, ['class' => get_class($e), 'detail' => $detail]
+        ));
     }
 }

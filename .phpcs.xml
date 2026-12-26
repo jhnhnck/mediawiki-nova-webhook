@@ -8,6 +8,8 @@
         <exclude name="MediaWiki.WhiteSpace.SpaceBeforeSingleLineComment.NewLineComment"/>
 	</rule>
 	<file>.</file>
+    <!-- generated package proof trees duplicate the runtime source -->
+    <exclude-pattern>.build/*</exclude-pattern>
     <rule ref="Generic.WhiteSpace.DisallowTabIndent"/>
     <rule ref="Generic.WhiteSpace.ScopeIndent">
         <properties>

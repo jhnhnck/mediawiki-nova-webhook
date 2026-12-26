@@ -1,4 +1,4 @@
-# NovaDiscord agent instructions
+# NovaWebhook agent instructions
 
 This is the canonical entry point for Codex in this repository. Project workflow
 rules belong here; reuse installed global skills for reusable procedures.
@@ -20,18 +20,26 @@ rules belong here; reuse installed global skills for reusable procedures.
 
 ## project and architecture
 
-NovaDiscord is an MIT-licensed PHP MediaWiki extension that sends Discord webhook
-notifications for wiki events. The development container uses PHP 8.4 and MediaWiki
-REL1_44; the manifest requires MediaWiki >= 1.44.0. Read the current version and
-configuration defaults from [extension.json](extension.json).
+Canonical source: [jhn/mediawiki-nova-webook](https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook).
+The repository slug is `mediawiki-nova-webook`; the extension identity remains
+`NovaWebhook`. Preserve the configured SSH origin and GitHub mirror remote.
+
+NovaWebhook is an MIT-licensed PHP MediaWiki extension that sends Discord messages
+and structured JSON webhook notifications for wiki events. The development
+container uses PHP 8.4 and MediaWiki REL1_46; the manifest requires MediaWiki >= 1.46.0. Read the current version and
+configuration defaults from the NovaWebhookConfigDefaults attribute in
+[extension.json](extension.json). Defaults are resolved after explicit canonical
+and legacy settings so false, null, and empty arrays preserve precedence.
 
 | Location | Role |
 | --- | --- |
-| `includes/DiscordAlert.php` | Shared transport, filters, message formatting, diff and truncation helpers |
-| `includes/NovaDiscordConfig.php` | Typed configuration access and webhook URL validation |
+| `includes/WebhookAlert.php` | Shared transport, filters, event data collection, and bounded diff helpers |
+| `includes/WebhookEvent.php` | Shared event model and JSON v1 projection |
+| `includes/DiscordRenderer.php` | Discord message rendering from event data |
+| `includes/NovaWebhookConfig.php` | Typed configuration access and webhook URL validation |
 | `includes/{Page,User,Article,File,Extension,Error}Alert.php` | Event hook handlers |
-| `includes/NovaDiscordLoggerSpi.php` | Logger SPI adapter |
-| `ServiceWiring.php` | `NovaDiscord.Config` and `NovaDiscord.LoggerSpi` services |
+| `includes/NovaWebhookLoggerSpi.php` | Logger SPI adapter |
+| `ServiceWiring.php` | `NovaWebhook.Config` and `NovaWebhook.LoggerSpi` services |
 | `extension.json` | Hook interfaces, handler services, config and autoload registration |
 | `i18n/` | Localized messages |
 | `tests/phpunit/integration/` | MediaWiki hook integration tests |
@@ -41,28 +49,30 @@ configuration defaults from [extension.json](extension.json).
 - Inject dependencies through constructors and register them in the handler's
   `services` array in `extension.json`. Do not call
   `MediaWikiServices::getInstance()` from hook methods.
-- Access extension settings through `NovaDiscordConfig` and its `ServiceOptions`;
+- Access extension settings through `NovaWebhookConfig` and its `ServiceOptions`;
   do not read `$wg*` globals in handlers. Use `MW_INSTALL_PATH` instead of `global $IP`.
 - Use the injected logger: debug for tracing, error for failures; do not use
-  `wfDebugLog()`. `NovaDiscord.LoggerSpi` wraps the static logger facade because a
+  `wfDebugLog()`. `NovaWebhook.LoggerSpi` wraps the static logger facade because a
   `LoggerFactory` service is not guaranteed. Preserve `ErrorAlert`'s quiet logging
   behavior to avoid exception feedback loops.
-- Route webhook URLs through `getWebhooksForHook()`; require HTTPS and
+- Route webhook destinations through `getDestinationsForHook()`; require HTTPS and
   `FILTER_VALIDATE_URL` validation.
 - Encode payloads with `JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE |
   JSON_UNESCAPED_SLASHES`. Sanitize diff text with
   `mb_convert_encoding(..., 'UTF-8', 'UTF-8')`.
-- Prefer the actual revision, block, or file timestamp. Use `time()` only when the
-  hook supplies no event timestamp.
+- Prefer the operation timestamp supplied by the hook, including ManualLogEntry
+  timestamps for deletion/restoration. Use revision, block, or file timestamps
+  only when they describe that event; use callback time when no event time is
+  supplied.
 - Implement MediaWiki hook interfaces. Call `isEnabled()` before work in event
   handlers that use the shared filters.
-- Use `EditResult::isNullEdit()` for `DiscordNoNull`; a size comparison is insufficient.
+- Use `EditResult::isNullEdit()` for `NovaWebhookNoNull`; a size comparison is insufficient.
 - Skip `NS_FILE` in PageSave handling because `FileAlert` handles file events.
 - Register `PageMoveComplete`, not `TitleMoveComplete`.
 - For hooks without a performing-user parameter, the existing ArticleAlert and
   ExtensionAlert handlers use `RequestContext::getMain()->getUser()`.
 - Keep `LogException` explicit-only: it requires an explicit webhook hook entry
-  and `DiscordPrivateExceptionAlerts = true`. Preserve exception rate limiting
+  and `NovaWebhookPrivateExceptionAlerts = true`. Preserve exception rate limiting
   and deny-list filtering.
 - Use spaces for indentation, lowercase inline comments without trailing periods,
   American English, and semicolons or regular dashes instead of em-dashes.
@@ -81,6 +91,7 @@ skills when relevant. Project commands come from [composer.json](composer.json),
 | `composer test-stop` | Same suite stopping on the first failure |
 | `composer check` | PHP parallel lint, PHP_CodeSniffer, and minus-x checks |
 | `composer phan` | Static analysis using the MediaWiki Phan configuration |
+| `python3 -m unittest discover -s tests/packaging -p 'test_*.py' -v` | Package contract and in-memory registry tests |
 
 `composer test` requires Docker Compose; it does not run a standalone host PHPUnit
 suite. Without host Composer, its equivalent is:
@@ -89,9 +100,11 @@ suite. Without host Composer, its equivalent is:
 docker compose --file .dev/docker-compose.yml run --build --quiet-build --rm --remove-orphans job-tests
 ```
 
-The container installs MediaWiki and uses MariaDB. Integration tests replace
+The container installs MediaWiki and uses MariaDB. Core owns PHPUnit 9.6;
+the extension dev install supplies lint/Phan tools. Phan targets PHP 8.3 and uses
+its supported parser fallback when php-ast is unavailable. Integration tests replace
 `HttpRequestFactory` with [MockRequestFactory](tests/doubles/MockRequestFactory.php)
-through [NovaDiscordIntegrationTestCase](tests/phpunit/integration/NovaDiscordIntegrationTestCase.php).
+through [NovaWebhookIntegrationTestCase](tests/phpunit/integration/NovaWebhookIntegrationTestCase.php).
 Inspect current tests for coverage; skipped stubs are not verified behavior.
 
 Run checks appropriate to the touched code and report missing prerequisites or
@@ -105,7 +118,7 @@ message conventions and existing Git history.
 - [notes/to-do.md](notes/to-do.md) remains the backlog; preserve its state and follow
   its priority, effort, completion, and metadata format when updating it.
 - [notes/features/novadiscord.md](notes/features/novadiscord.md) describes the
-  consuming wiki configuration. Its `devel/NovaDiscord/` path belongs to that
+  consuming wiki configuration. Its `devel/NovaWebhook/` path belongs to that
   deployment, not this repository's checkout.
 - [notes/agents.md](notes/agents.md) is preserved as the legacy architecture and
   workflow reference. This file supersedes its agent rules, including the old
@@ -124,3 +137,12 @@ message conventions and existing Git history.
 - [scripts/publish-package.zsh](scripts/publish-package.zsh) publishes signed
   artifacts using [package.conf](package.conf). Do not run it to validate a
   migration or instruction change.
+- [docs/mediawiki-extension-package-contract.md](docs/mediawiki-extension-package-contract.md)
+  defines the intended publisher/consumer interface. The GitLab CI migration is
+  tracked in [docs/plans/gitlab-extension-packages/plan.md](docs/plans/gitlab-extension-packages/plan.md);
+  the contract alone does not establish that registry publication is operational.
+- [docs/gitlab-package-ci.md](docs/gitlab-package-ci.md) documents the CI tools
+  image, scoped signing variables, manual publishing jobs, and consumer commands.
+  Keep NOVA_PUBLISH_ENABLED false until live registry/signing checks pass. The
+  package test target uses .dev/package-compose.yml; the checks target uses
+  .dev/check-compose.yml. Pass a unique Compose project name for isolated runs.

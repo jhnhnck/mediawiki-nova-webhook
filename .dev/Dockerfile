@@ -1,12 +1,12 @@
-FROM php:8.4-fpm AS mediawiki
+FROM php:8.4-fpm AS mediawiki-base
 
 ENV TZ='America/New_York'
 ENV APP_HOME='/app'
 ENV LANG='en_US.UTF-8'
 
 ARG ASSETS='.dev/assets'
-ARG MEDIAWIKI_MAJOR_VERSION='1.44'
-ARG MEDIAWIKI_BRANCH='REL1_44'
+ARG MEDIAWIKI_MAJOR_VERSION='1.46'
+ARG MEDIAWIKI_BRANCH='REL1_46'
 
 # system packages
 RUN --mount=type=cache,sharing=locked,target=/var/lib/apt \
@@ -66,10 +66,26 @@ COPY --chown=www-data:www-data --chmod=770 $ASSETS/entry.zsh $APP_HOME/entry.zsh
 
 # setup extension
 
-# https://github.com/jhnhnck/mediawiki-extensions-NovaDiscord
-COPY --chown=www-data:www-data \
-    --exclude=.dev --exclude=vendor \
-    . ./extensions/NovaDiscord/
+FROM mediawiki-base AS mediawiki
 
+# https://gitlab.xffxe4.lol/jhn/mediawiki-nova-webook
+COPY --chown=www-data:www-data \
+    --exclude=.dev --exclude=vendor --exclude=.build \
+    . ./extensions/NovaWebhook/
+
+WORKDIR $APP_HOME
+CMD ["zsh", "./entry.zsh"]
+
+FROM mediawiki AS checks
+WORKDIR $APP_HOME/mediawiki/extensions/NovaWebhook
+RUN composer install --no-interaction --prefer-dist
+ENV MW_INSTALL_PATH='/app/mediawiki'
+CMD ["sh", "-ec", "composer check && composer phan"]
+
+FROM mediawiki-base AS package-tests
+COPY --chown=www-data:www-data .build/package-install/NovaWebhook/ ./extensions/NovaWebhook/
+COPY --chown=www-data:www-data tests/packaging/ArchiveSmokeTest.php /app/package-tests/ArchiveSmokeTest.php
+COPY --chown=www-data:www-data tests/doubles/ /app/package-tests/doubles/
+ENV NOVA_PACKAGE_TESTS='/app/package-tests/ArchiveSmokeTest.php'
 WORKDIR $APP_HOME
 CMD ["zsh", "./entry.zsh"]

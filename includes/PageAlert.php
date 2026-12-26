@@ -1,20 +1,20 @@
 <?php
 /**
- * NovaDiscord - Page and Article Hooks (whatever the difference is idk)
+ * NovaWebhook - Page lifecycle hooks
  * This file is licensed under the MIT License; See LICENSE for full text.
  */
 
-namespace MediaWiki\Extension\NovaDiscord;
+namespace MediaWiki\Extension\NovaWebhook;
 
 use MediaWiki\Hook\PageMoveCompleteHook;
 use MediaWiki\Http\HttpRequestFactory;
+use MediaWiki\Linker\LinkTarget;
 use MediaWiki\Logger\Spi as LoggerSpi;
 use MediaWiki\Logging\ManualLogEntry;
 use MediaWiki\Page\Hook\PageDeleteCompleteHook;
 use MediaWiki\Page\Hook\PageUndeleteCompleteHook;
 use MediaWiki\Page\ProperPageIdentity;
 use MediaWiki\Page\WikiPage;
-use MediaWiki\Page\WikiPageFactory;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Revision\RevisionLookup;
 use MediaWiki\Revision\RevisionRecord;
@@ -24,32 +24,30 @@ use MediaWiki\Title\TitleFactory;
 use MediaWiki\User\UserFactory;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\Utils\UrlUtils;
-use MediaWiki\Linker\LinkTarget;
 
-class PageAlert extends DiscordAlert implements PageSaveCompleteHook, PageDeleteCompleteHook, PageMoveCompleteHook, PageUndeleteCompleteHook {
+class PageAlert extends WebhookAlert implements
+    PageSaveCompleteHook,
+    PageDeleteCompleteHook,
+    PageMoveCompleteHook,
+    PageUndeleteCompleteHook
+{
     private UserFactory $userFactory;
-    private WikiPageFactory $pageFactory;
 
     public function __construct(HttpRequestFactory $httpFactory,
                                 RevisionLookup $revLookup,
                                 TitleFactory $titleFactory,
                                 UrlUtils $urlUtils,
                                 UserFactory $userFactory,
-                                WikiPageFactory $pageFactory,
-                                NovaDiscordConfig $novaConfig,
+                                NovaWebhookConfig $novaConfig,
                                 LoggerSpi $loggerSpi) {
         $this->userFactory = $userFactory;
-        $this->pageFactory = $pageFactory;
 
         parent::__construct($httpFactory, $revLookup, $titleFactory, $urlUtils, $novaConfig, $loggerSpi);
     }
 
-    /**
-     * Stub function because hook definition doesn't allow types yet
-     * @inheritDoc
-     */
+    /** @inheritDoc */
     public function onPageSaveComplete($wikiPage, $userIdentity, $summary, $flags, $revision, $editResult) {
-        $this->handlePageSave($wikiPage, $userIdentity, (string)$summary, (int)$flags, $revision, $editResult);
+        $this->handlePageSave($wikiPage, $userIdentity, (string)$summary, $revision, $editResult);
     }
 
     /**
@@ -59,7 +57,6 @@ class PageAlert extends DiscordAlert implements PageSaveCompleteHook, PageDelete
     private function handlePageSave(WikiPage $wikiPage,
                                     UserIdentity $userIdentity,
                                     string $summary,
-                                    int $flags,
                                     RevisionRecord $revision,
                                     EditResult $editResult): void {
         $hookName = 'PageSaveComplete';
@@ -73,7 +70,9 @@ class PageAlert extends DiscordAlert implements PageSaveCompleteHook, PageDelete
         }
 
         // filter out minor/null edits if configured
-        if (($this->novaConfig->isNoMinor() && $revision->isMinor()) || ($this->novaConfig->isNoNull() && $editResult->isNullEdit())) {
+        if (($this->novaConfig->isNoMinor() && $revision->isMinor()) ||
+            ($this->novaConfig->isNoNull() && $editResult->isNullEdit())
+        ) {
             return;
         }
 
@@ -82,28 +81,25 @@ class PageAlert extends DiscordAlert implements PageSaveCompleteHook, PageDelete
             return;
         }
 
-        $msg = wfMessage(
-            ($editResult->isNew() ? 'discord-create' : 'discord-edit'),
-            $this->formatUserLink($user),
-            $this->formatMarkdownLink($wikiPage->getTitle(), $wikiPage->getTitle()->getCanonicalURL()),
-            $this->formatRevisionText($revision),
-            $this->formatMessage($summary),
-        )->inContentLanguage()->plain();
-
-        if (!$revision->isMinor()) {
-            $diffBlock = $this->getDiffBlock($revision);
-            if ($diffBlock !== null) {
-                $msg .= "\n" . $diffBlock;
+        $parent = $this->getParentRevision($revision);
+        $diff = null;
+        foreach ($this->novaConfig->getDestinationsForHook($hookName) as $destination) {
+            if ($destination['format'] === 'discord' && !$revision->isMinor()) {
+                $diff = $this->getDiffBlock($revision, $parent);
+                break;
             }
         }
-
-        $this->sendAlert($hookName, $msg, (int)wfTimestamp(TS_UNIX, $revision->getTimestamp()));
+        $this->sendEvent(new WebhookEvent(
+            $hookName, (int)wfTimestamp(TS_UNIX, $revision->getTimestamp()),
+            $this->describeUser($user), $this->describePage($wikiPage->getTitle()), [
+                'created' => $editResult->isNew(),
+                'summary' => $revision->isDeleted(RevisionRecord::DELETED_COMMENT) ? '' : $summary,
+                'revision' => $this->describeRevision($revision, $parent),
+            ], $diff
+        ));
     }
 
-    /**
-     * Called when a page is deleted
-     * @see https://www.mediawiki.org/wiki/Manual:Hooks/PageDeleteComplete
-     */
+    /** @inheritDoc */
     public function onPageDeleteComplete(ProperPageIdentity $page,
                                          Authority $deleter,
                                          string $reason,
@@ -114,31 +110,24 @@ class PageAlert extends DiscordAlert implements PageSaveCompleteHook, PageDelete
         $hookName = 'PageDeleteComplete';
         $this->logger->debug('Completing hook ' . $hookName . ' on ' . $page);
 
-        // TODO: possible to remove this Title call?
         $user = $this->userFactory->newFromUserIdentity($deleter->getUser());
-        $page = $this->pageFactory->newFromTitle($page);
+        $title = $this->titleFactory->newFromPageIdentity($page);
 
-        if (!$this->isEnabled($hookName, $page->getNamespace(), $user)) {
+        if (!$this->isEnabled($hookName, $title->getNamespace(), $user)) {
             return;
         }
 
-        $msg = wfMessage(
-            'discord-articledelete',
-            $this->formatUserLink($user),
-            $this->formatMarkdownLink($page->getTitle(), $page->getTitle()->getCanonicalURL()),
-            $this->formatMessage($reason),
-            $archivedRevisionCount
-        )->inContentLanguage()->plain();
-
-        $this->sendAlert($hookName, $msg, (int)wfTimestamp(TS_UNIX, $deletedRev->getTimestamp()));
+        $this->sendEvent(new WebhookEvent(
+            $hookName, (int)wfTimestamp(TS_UNIX, $logEntry->getTimestamp()),
+            $this->describeUser($user), $this->describePage($title, $pageID), [
+                'reason' => $reason, 'revision_count' => $archivedRevisionCount,
+            ]
+        ));
     }
 
-    /**
-     * Stub function because hook definition doesn't allow types yet
-     * @inheritDoc
-     */
+    /** @inheritDoc */
     public function onPageMoveComplete($old, $new, $user, $pageid, $redirid, $reason, $revision) {
-        $this->handlePageMove($old, $new, $user, $pageid, $redirid, $reason, $revision);
+        $this->handlePageMove($old, $new, $user, $pageid, $reason, $revision);
     }
 
     /**
@@ -149,7 +138,6 @@ class PageAlert extends DiscordAlert implements PageSaveCompleteHook, PageDelete
                                     LinkTarget $new,
                                     UserIdentity $userIdentity,
                                     int $pageid,
-                                    int $redirid,
                                     string $reason,
                                     RevisionRecord $revision): void {
         $hookName = 'PageMoveComplete';
@@ -162,26 +150,22 @@ class PageAlert extends DiscordAlert implements PageSaveCompleteHook, PageDelete
             return;
         }
 
-        $oldPage = $this->pageFactory->newFromLinkTarget($old);
-        $newPage = $this->pageFactory->newFromLinkTarget($new);
-
-        $msg = wfMessage(
-            'discord-titlemove',
-            $this->formatUserLink($user),
-            $this->formatMarkdownLink($oldPage->getTitle(), $oldPage->getTitle()->getCanonicalURL()),
-            $this->formatMarkdownLink($newPage->getTitle(), $newPage->getTitle()->getCanonicalURL()),
-            $this->formatMessage($reason),
-            $this->formatRevisionText($revision),
-        )->inContentLanguage()->plain();
-
-        $this->sendAlert($hookName, $msg, (int)wfTimestamp(TS_UNIX, $revision->getTimestamp()));
+        $oldTitle = $this->titleFactory->newFromLinkTarget($old);
+        $newTitle = $this->titleFactory->newFromLinkTarget($new);
+        $this->sendEvent(new WebhookEvent(
+            $hookName, (int)wfTimestamp(TS_UNIX, $revision->getTimestamp()),
+            $this->describeUser($user), $this->describePage($newTitle, $pageid), [
+                'old_page' => $this->describePage($oldTitle, $pageid), 'reason' => $reason,
+                'revision' => $this->describeRevision($revision, $this->getParentRevision($revision)),
+            ]
+        ));
     }
 
     /**
      * Occurs after the undelete page request has been processed
      * @see https://www.mediawiki.org/wiki/Manual:Hooks/PageUndeleteComplete
      */
-	public function onPageUndeleteComplete(ProperPageIdentity $page,
+    public function onPageUndeleteComplete(ProperPageIdentity $page,
                                            Authority $restorer,
                                            string $reason,
                                            RevisionRecord $restoredRev,
@@ -193,22 +177,18 @@ class PageAlert extends DiscordAlert implements PageSaveCompleteHook, PageDelete
         $this->logger->debug('Completing hook ' . $hookName . ' on ' . $page);
 
         $user = $this->userFactory->newFromUserIdentity($restorer->getUser());
-        $page = $this->pageFactory->newFromTitle($page);
+        $title = $this->titleFactory->newFromPageIdentity($page);
 
         // check if hook is enabled
-        if (!$this->isEnabled($hookName, $page->getNamespace(), $user)) {
+        if (!$this->isEnabled($hookName, $title->getNamespace(), $user)) {
             return;
         }
 
-        // TODO: we can also include $restoredRevisionCount here somewhere
-        $msg = wfMessage(
-            'discord-articleundelete',
-            $this->formatUserLink($user),
-            ($created ? '' : wfMessage('discord-undeleterev')->inContentLanguage()->text()),
-            $this->formatMarkdownLink($page->getTitle(), $page->getTitle()->getCanonicalURL()),
-            $this->formatMessage($reason),
-        )->inContentLanguage()->plain();
-
-        $this->sendAlert($hookName, $msg, (int)wfTimestamp(TS_UNIX, $restoredRev->getTimestamp()));
+        $this->sendEvent(new WebhookEvent(
+            $hookName, (int)wfTimestamp(TS_UNIX, $logEntry->getTimestamp()),
+            $this->describeUser($user), $this->describePage($title, $page->getId()), [
+                'reason' => $reason, 'revision_count' => $restoredRevisionCount, 'created' => $created,
+            ]
+        ));
     }
 }
